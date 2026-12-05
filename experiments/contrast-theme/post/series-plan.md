@@ -1,6 +1,6 @@
 # Contrast theme: a three-post series
 
-Status: part 1 drafted, 2026-12-05. Replaces the single post and `writeup.md` as the plan for publishing this experiment. Nothing has been posted yet, so no live link breaks.
+Status: paused on 2026-12-05, with part 1 drafted. Public posts wait until the personal site is ready, so each post can link to a full page there instead of a GitHub file. The write-ups and stills here are the source for those pages. Nothing has been posted yet.
 
 ## Scope
 

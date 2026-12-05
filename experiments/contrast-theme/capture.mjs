@@ -2,14 +2,18 @@
 // Each view renders at 1280×720 CSS px and 2× scale, so the PNGs are 2560×1440 (16:9).
 import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from './serve.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const SLUG = 'contrast-theme';
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const VIEWS = [['hero', `${SLUG}.png`], ['chart', `${SLUG}-2.png`], ['palette', `${SLUG}-3.png`]];
+// [view, path under the output folder]. Part 1's stills go in their own folder.
+const VIEWS = [
+  ['ladder', `1-setup/${SLUG}.png`], ['oklch', `1-setup/${SLUG}-2.png`], ['method', `1-setup/${SLUG}-3.png`],
+  ['hero', `${SLUG}.png`], ['chart', `${SLUG}-2.png`], ['palette', `${SLUG}-3.png`],
+];
 
 const args = process.argv.slice(2);
 const outIdx = args.indexOf('--out');
@@ -40,6 +44,7 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}/?view=${view}&capture`);
     await page.waitForFunction(() => window.ready === true);
     const path = join(outDir, file);
+    await mkdir(dirname(path), { recursive: true });
     await shot(path);
     console.log(path);
   }

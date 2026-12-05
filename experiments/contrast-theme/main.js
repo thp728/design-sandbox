@@ -1,5 +1,6 @@
 // Renders one view of the measured data from data/themes.json (written by build.mjs).
-// Views: ?view=hero, ?view=chart, ?view=palette. Add &capture for the bare stage.
+// Views: ?view=ladder, ?view=oklch, ?view=method (part 1), ?view=hero, ?view=chart, ?view=palette.
+// Add &capture for the bare stage.
 const params = new URLSearchParams(location.search);
 const view = params.get('view') ?? 'hero';
 if (params.has('capture')) document.body.classList.add('capture');
@@ -8,6 +9,7 @@ const data = await (await fetch('data/themes.json')).json();
 const stage = document.getElementById('stage');
 const byId = Object.fromEntries(data.themes.map((t) => [t.id, t]));
 const f1 = (n) => n.toFixed(1);
+const f2 = (n) => n.toFixed(2);
 const f3 = (n) => n.toFixed(3);
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
@@ -40,11 +42,75 @@ const CODE = [
   [t('}')],
 ];
 
-function header(title, sub) {
+const META = "Contrast from apca-w3 0.1.9, APCA 0.0.98G-4g. |Lc| of each colour against its theme's own background.";
+
+function header(title, sub, meta = META) {
   return `<div class="head">
     <h1>${title}</h1><p>${sub}</p>
-    <p class="meta">Contrast from apca-w3 0.1.9, APCA 0.0.98G-4g. |Lc| of each colour against its theme's own background.</p>
+    ${meta ? `<p class="meta">${meta}</p>` : ''}
   </div>`;
+}
+
+// Part 1: what an Lc number looks like. A near-grey solved to each |Lc| on one dark background.
+function ladder() {
+  const { bg, ladder: steps } = data.explain;
+  const ink = steps.at(-1).hex;
+  const notes = { 30: 'APCA: no text below this', 75: 'APCA: lowest for 18px regular text' };
+  const cards = steps.map((s) => `<div class="rung" style="background:${bg};color:${ink}">
+      <span class="lcnum">${f1(s.absLc)}</span>
+      <span class="big" style="color:${s.hex}">Harsh?</span>
+      <span class="small" style="color:${s.hex}">return lo;</span>
+      <span class="hex">${s.hex}</span>
+    </div>`).join('');
+  const marks = steps.map((s) => `<div class="mark">${notes[s.target] ? `<span>${notes[s.target]}</span>` : ''}</div>`).join('');
+  return header(
+    'What an Lc number looks like',
+    `The same grey text at six APCA contrast levels on <span class="mono">${bg}</span>. Bigger Lc is more contrast. Samples at 44px and 18px.`,
+    'Contrast from apca-w3 0.1.9, APCA 0.0.98G-4g. Each grey is solved to its Lc, then measured as its 8-bit hex.',
+  ) + `<div class="ladder">${cards}</div><div class="ladder marks">${marks}</div>`;
+}
+
+// Part 1: the three OKLCH numbers, one row each. The chroma row runs past what sRGB can show.
+function oklchView() {
+  const rows = [
+    ['L', 'lightness', 'chroma 0.05, hue 245, lightness 0.30 to 0.90', data.explain.oklch.lightness, (s) => f2(s.l)],
+    ['C', 'chroma', 'lightness 0.72, hue 245, chroma 0 to 0.20', data.explain.oklch.chroma, (s) => f3(s.c)],
+    ['h', 'hue', 'lightness 0.75, chroma 0.10, hue 0 to 315', data.explain.oklch.hue, (s) => `${Math.round(s.h)}°`],
+  ].map(([letter, name, fixed, swatches, value]) => `<div class="okrow">
+      <div class="oklabel"><span class="letter">${letter}</span><span class="name">${name}</span><span class="fixed">${fixed}</span></div>
+      <div class="swatches">${swatches.map((s) => `<div class="sw">
+        <span class="chip${s.hex ? '' : ' out'}" ${s.hex ? `style="background:${s.hex}"` : ''}>${s.hex ? '' : 'not on screen'}</span>
+        <span class="val">${value(s)}</span>
+      </div>`).join('')}</div>
+    </div>`).join('');
+  return header(
+    'OKLCH describes a colour with three numbers',
+    'Lightness, chroma and hue. Equal steps in each number look roughly equally different, which makes comparing two themes fair. Chroma is the saturation number these posts track.',
+    'Hatched: sRGB, the range of colours most screens show, has no colour with these three numbers.',
+  ) + `<div class="okrows">${rows}</div>`;
+}
+
+// Part 1: the method, with Catppuccin's keyword as the worked example.
+function method() {
+  const cat = byId.catppuccin;
+  const kw = cat.roles.keyword;
+  const steps = [
+    ['Take the published colours', "From each theme's npm package, not from screenshots.",
+      '@catppuccin/palette 1.8.0<br>ayu 9.1.0'],
+    ["Map roles from each theme's docs", "Catppuccin's style guide and Ayu's type definitions say which colour is which.",
+      `<table class="map"><tr><th></th><th>Catppuccin</th><th>Ayu</th></tr>${data.roles.map((role) => `<tr><td>${LABELS[role]}</td>${
+        [cat, byId.ayu].map((th) => `<td><span class="swatch" style="background:${th.colors[role]}"></span>${th.names[role]}</td>`).join('')}</tr>`).join('')}</table>`],
+    ['Score contrast', "APCA Lc of the hex against that theme's own background.",
+      `${kw.hex} on ${cat.bg}<br>Lc ${f1(kw.absLc)}`],
+    ['Score saturation', 'OKLCH chroma of the same hex.', `chroma ${f3(kw.oklch.c)}`],
+  ].map(([title, body, example], i) => `<div class="step${i === 1 ? ' wide' : ''}">
+      <h2>${title}</h2><p>${body}</p><div class="example mono">${example}</div>
+    </div>`).join('<div class="arrow" aria-hidden="true">→</div>');
+  return header(
+    'How I measured both themes',
+    "Eight roles per theme: body text, keyword, string, function, type, constant, operator and comment. The worked example is Catppuccin's keyword colour, Mauve.",
+  ) + `<div class="steps">${steps}</div>
+    <blockquote class="prediction"><p>If contrast is what makes Ayu feel harsh, Ayu's syntax colours should score higher Lc than Catppuccin's.</p><p>I measured it, and it didn't come out the way I expected. The results are in part 2.</p></blockquote>`;
 }
 
 function hero() {
@@ -217,6 +283,6 @@ function palette() {
     <tbody>${rows.join('')}</tbody></table>`;
 }
 
-stage.innerHTML = { hero, chart, palette }[view]();
+stage.innerHTML = { hero, chart, palette, ladder, oklch: oklchView, method }[view]();
 await document.fonts.ready;
 window.ready = true;

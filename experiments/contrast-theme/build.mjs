@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { ayu, catppuccin, ROLES, SYNTAX_ROLES } from './src/palettes.mjs';
 import { BG, generate, solve, SPEC, TARGETS } from './src/generate.mjs';
-import { APCA_VERSION, measureTheme, oklch, spread } from './src/measure.mjs';
+import { APCA_VERSION, hex, isInSrgb, measureTheme, oklch, spread } from './src/measure.mjs';
 
 export function build() {
   const themes = [catppuccin, ayu, generate()].map((theme) => {
@@ -13,7 +13,33 @@ export function build() {
     const chroma = spread(SYNTAX_ROLES.map((r) => roles[r].oklch.c));
     return { ...theme, bgOklch: oklch(theme.bg), roles, syntax, chroma };
   });
-  return { apca: APCA_VERSION, roles: ROLES, syntaxRoles: SYNTAX_ROLES, targets: TARGETS, themes };
+  return { apca: APCA_VERSION, roles: ROLES, syntaxRoles: SYNTAX_ROLES, targets: TARGETS, themes, explain: explainers() };
+}
+
+// The swatches for part 1's explainer views. Every colour is solved or checked here, so the page
+// never computes colour itself.
+export function explainers() {
+  const bg = hex(BG);
+  // A near-grey at each |Lc|, so lightness is the only thing changing.
+  const ladder = [15, 30, 45, 60, 75, 90].map((target) => {
+    const { hex: h, absLc } = solve({ target, h: 265, c: 0.012 });
+    return { target, hex: h, absLc };
+  });
+  const swatch = (l, c, h) => {
+    const color = { mode: 'oklch', l, c, h };
+    return { l, c, h, hex: isInSrgb(color) ? hex(color) : null };
+  };
+  const steps = (from, to, n) => Array.from({ length: n }, (_, i) => from + ((to - from) * i) / (n - 1));
+  const oklchRows = {
+    lightness: steps(0.3, 0.9, 7).map((l) => swatch(l, 0.05, 245)),
+    chroma: steps(0, 0.2, 9).map((c) => swatch(0.72, c, 245)),
+    hue: steps(0, 315, 8).map((h) => swatch(0.75, 0.1, h)),
+  };
+  // The lightness and hue rows must be all real colours; only the chroma row runs past sRGB.
+  for (const row of ['lightness', 'hue']) {
+    if (oklchRows[row].some((s) => !s.hex)) throw new Error(`explainer ${row} row left sRGB`);
+  }
+  return { bg, ladder, oklch: oklchRows };
 }
 
 function table(data) {

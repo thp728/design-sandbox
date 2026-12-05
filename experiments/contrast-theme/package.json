@@ -1,0 +1,19 @@
+{
+  "name": "contrast-theme",
+  "private": true,
+  "type": "module",
+  "description": "A dark editor theme generated from APCA contrast targets in OKLCH, measured against Catppuccin Mocha and Ayu Dark.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test",
+    "serve": "node build.mjs && node serve.mjs",
+    "capture": "node build.mjs && node capture.mjs"
+  },
+  "devDependencies": {
+    "@catppuccin/palette": "1.8.0",
+    "apca-w3": "0.1.9",
+    "ayu": "9.1.0",
+    "culori": "4.0.2",
+    "playwright-core": "1.65.2"
+  }
+}

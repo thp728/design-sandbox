@@ -1,0 +1,16 @@
+# Standard web ignores, so the folder stands on its own
+node_modules/
+dist/
+build/
+.cache/
+coverage/
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Measured data, rebuilt by `npm run build`
+data/

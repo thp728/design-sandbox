@@ -43,7 +43,7 @@ const CODE = [
 function header(title, sub) {
   return `<div class="head">
     <h1>${title}</h1><p>${sub}</p>
-    <p class="meta">APCA via apca-w3 0.1.9 (constants 0.0.98G-4g). |Lc| is measured against each theme's own background.</p>
+    <p class="meta">Contrast from apca-w3 0.1.9, APCA 0.0.98G-4g. |Lc| of each colour against its theme's own background.</p>
   </div>`;
 }
 
@@ -77,7 +77,8 @@ function chart() {
   const top = 40, rowH = 150, gap = 14;
   const cMax = 0.2;
   const X = (lc) => x0 + ((lc - lo) / (hi - lo)) * (x1 - x0);
-  const ink = '#e8e9ec', ink2 = '#a3a7b0', ink3 = '#6c707a';
+  // Page inks from style.css. Inside a row, labels take the theme's own text colour instead.
+  const ink2 = '#bdbfc5', ink3 = '#9c9fa4';
   let svg = '';
 
   data.themes.forEach((theme, i) => {
@@ -86,16 +87,16 @@ function chart() {
     const Y = (cv) => y + padT + (1 - cv / cMax) * (rowH - padT - padB);
     svg += `<rect x="0" y="${y}" width="${W}" height="${rowH}" rx="12" fill="${theme.bg}" stroke="rgb(255 255 255 / 0.06)"/>`;
 
-    // Left labels
-    svg += `<text x="22" y="${y + 34}" fill="${ink}" font-size="18" font-weight="700">${theme.name}</text>`;
-    svg += `<text x="22" y="${y + 64}" fill="${ink2}" font-size="13">syntax |Lc| range</text>`;
-    svg += `<text x="22" y="${y + 96}" fill="${ink}" font-size="30" font-weight="700">${f1(theme.syntax.range)}</text>`;
-    svg += `<text x="22" y="${y + 126}" fill="${ink2}" font-size="13">syntax chroma ${theme.chroma.min.toFixed(2)}–${theme.chroma.max.toFixed(2)}</text>`;
+    // Left labels, in the theme's own text colour
+    const fg = theme.colors.text;
+    svg += `<text x="22" y="${y + 40}" fill="${fg}" font-size="20" font-weight="700">${theme.name}</text>`;
+    svg += `<text x="22" y="${y + 84}" fill="${fg}"><tspan class="data" font-size="28" font-weight="700">${f1(theme.syntax.range)}</tspan><tspan font-size="15" fill-opacity="0.8" dx="8">Lc syntax range</tspan></text>`;
+    svg += `<text x="22" y="${y + 118}" fill="${fg}" fill-opacity="0.8" font-size="15">syntax chroma <tspan class="data">${theme.chroma.min.toFixed(2)}–${theme.chroma.max.toFixed(2)}</tspan></text>`;
 
     // Chroma gridlines and ticks
     for (const cv of [0, 0.1, 0.2]) {
       svg += `<line x1="${x0 - 6}" x2="${x1}" y1="${Y(cv)}" y2="${Y(cv)}" stroke="rgb(255 255 255 / 0.07)"/>`;
-      svg += `<text x="${x0 - 12}" y="${Y(cv) + 5}" fill="${ink3}" font-size="13" text-anchor="end">${cv.toFixed(1)}</text>`;
+      svg += `<text class="data" x="${x0 - 12}" y="${Y(cv) + 5}" fill="${theme.colors.text}" fill-opacity="0.7" font-size="13" text-anchor="end">${cv.toFixed(1)}</text>`;
     }
 
     // The span of the syntax roles
@@ -125,7 +126,7 @@ function chart() {
     // Direct labels: body text, comment, and the lowest and highest syntax roles.
     const label = (px, py, str, anchor = 'start') => {
       const dx = anchor === 'start' ? 16 : -16;
-      svg += `<text x="${px + dx}" y="${py + 5}" fill="${ink}" font-size="15" text-anchor="${anchor}">${str}</text>`;
+      svg += `<text class="data" x="${px + dx}" y="${py + 5}" fill="${theme.colors.text}" font-size="15" text-anchor="${anchor}">${str}</text>`;
     };
     const syntaxMarks = marks.filter((mk) => mk.shape === 'circle');
     const minMark = syntaxMarks.reduce((a, b) => (b.m.absLc < a.m.absLc ? b : a));
@@ -140,7 +141,7 @@ function chart() {
     if (theme.syntax.range < 2) {
       const left = Math.min(...syntaxMarks.map((mk) => mk.px));
       const midY = (Math.min(...syntaxMarks.map((mk) => mk.py)) + Math.max(...syntaxMarks.map((mk) => mk.py))) / 2;
-      label(left, midY, `all 6 syntax roles, ${f1(theme.syntax.min)}–${f1(theme.syntax.max)} (nudged apart)`, 'end');
+      label(left, midY, `all 6 syntax roles, ${f1(theme.syntax.min)}–${f1(theme.syntax.max)}, nudged apart`, 'end');
     } else {
       label(minMark.px, minMark.py, `${LABELS[minMark.role]} ${f1(minMark.m.absLc)}`, 'end');
       label(maxMark.px, maxMark.py, `${LABELS[maxMark.role]} ${f1(maxMark.m.absLc)}`);
@@ -151,23 +152,23 @@ function chart() {
   const bottom = top + 3 * rowH + 2 * gap;
   const targets = [['comment', data.targets.comment], ['syntax', data.targets.keyword], ['text', data.targets.text]];
   for (const [name, v] of targets) {
-    svg += `<line x1="${X(v)}" x2="${X(v)}" y1="${top - 8}" y2="${bottom + 6}" stroke="${ink3}" stroke-dasharray="3 5"/>`;
-    svg += `<text x="${X(v)}" y="${top - 16}" fill="${ink2}" font-size="13" text-anchor="middle">${name} ${v}</text>`;
+    svg += `<line x1="${X(v)}" x2="${X(v)}" y1="${top - 8}" y2="${bottom + 6}" stroke="rgb(255 255 255 / 0.3)" stroke-dasharray="3 5"/>`;
+    svg += `<text x="${X(v)}" y="${top - 16}" fill="${ink2}" font-size="15" text-anchor="middle">${name} <tspan class="data">${v}</tspan></text>`;
   }
-  svg += `<text x="${x0 - 12}" y="${top - 16}" fill="${ink3}" font-size="13" text-anchor="end">my targets</text>`;
+  svg += `<text x="${x0 - 12}" y="${top - 16}" fill="${ink3}" font-size="15" text-anchor="end">my targets</text>`;
 
   // x axis
   for (let v = 20; v <= 90; v += 10) {
-    svg += `<text x="${X(v)}" y="${bottom + 26}" fill="${ink2}" font-size="14" text-anchor="middle">${v}</text>`;
+    svg += `<text class="data" x="${X(v)}" y="${bottom + 26}" fill="${ink2}" font-size="14" text-anchor="middle">${v}</text>`;
   }
-  svg += `<text x="${x1}" y="${bottom + 48}" fill="${ink2}" font-size="13" text-anchor="end">APCA |Lc| against the theme's background →</text>`;
-  svg += `<text x="${x0 - 12}" y="${bottom + 26}" fill="${ink2}" font-size="13" text-anchor="end">↑ OKLCH chroma</text>`;
+  svg += `<text x="${x1}" y="${bottom + 50}" fill="${ink2}" font-size="15" text-anchor="end">APCA |Lc| against the theme's background →</text>`;
+  svg += `<text x="${x0 - 12}" y="${bottom + 26}" fill="${ink2}" font-size="15" text-anchor="end">↑ OKLCH chroma</text>`;
 
   // Shape key
-  const ky = bottom + 48;
-  svg += `<rect x="22" y="${ky - 11}" width="12" height="12" rx="2" fill="${ink2}"/><text x="40" y="${ky}" fill="${ink2}" font-size="13">body text</text>`;
-  svg += `<circle cx="138" cy="${ky - 5}" r="6.5" fill="${ink2}"/><text x="150" y="${ky}" fill="${ink2}" font-size="13">syntax</text>`;
-  svg += `<rect x="215" y="${ky - 10}" width="10" height="10" rx="1.5" fill="${ink2}" transform="rotate(45 220 ${ky - 5})"/><text x="232" y="${ky}" fill="${ink2}" font-size="13">comment</text>`;
+  const ky = bottom + 50;
+  svg += `<rect x="22" y="${ky - 11}" width="12" height="12" rx="2" fill="${ink2}"/><text x="40" y="${ky}" fill="${ink2}" font-size="15">body text</text>`;
+  svg += `<circle cx="133" cy="${ky - 5}" r="6.5" fill="${ink2}"/><text x="145" y="${ky}" fill="${ink2}" font-size="15">syntax</text>`;
+  svg += `<rect x="207" y="${ky - 10}" width="10" height="10" rx="1.5" fill="${ink2}" transform="rotate(45 212 ${ky - 5})"/><text x="224" y="${ky}" fill="${ink2}" font-size="15">comment</text>`;
 
   const [cat, ayu] = [byId.catppuccin, byId.ayu];
   const lower = data.roles.filter((r) => ayu.roles[r].absLc < cat.roles[r].absLc).length;
@@ -192,8 +193,8 @@ function palette() {
   const bgO = gen.bgOklch;
   const rows = [`<tr>
       <td><span class="sample" style="background:${gen.bg};outline:1px solid rgb(255 255 255 / 0.12)">&nbsp;</span></td>
-      <td>background</td><td>${gen.bg}</td>
-      <td class="num">${f3(bgO.l)}</td><td class="num">${f3(bgO.c)}</td><td class="num">${Math.round(bgO.h)}</td>
+      <td>background</td><td class="mono">${gen.bg}</td>
+      <td class="num mono">${f3(bgO.l)}</td><td class="num mono">${f3(bgO.c)}</td><td class="num mono">${Math.round(bgO.h)}</td>
       <td class="num muted">picked</td><td class="num muted">—</td><td class="num muted">—</td>
     </tr>`];
   for (const role of data.roles) {
@@ -201,15 +202,15 @@ function palette() {
     const solved = gen.solved[role];
     rows.push(`<tr>
       <td><span class="sample" style="background:${gen.bg};color:${m.hex}">${esc(SAMPLES[role])}</span></td>
-      <td>${LABELS[role]}</td><td>${m.hex}</td>
-      <td class="num">${f3(m.oklch.l)}</td><td class="num">${f3(m.oklch.c)}</td><td class="num">${Math.round(m.oklch.h ?? solved.requested.h)}</td>
-      <td class="num">${f3(solved.requested.c)}<span class="arrow">→</span>${f3(m.oklch.c)}</td>
-      <td class="num">${solved.target}</td><td class="num hit">${f1(m.absLc)}</td>
+      <td>${LABELS[role]}</td><td class="mono">${m.hex}</td>
+      <td class="num mono">${f3(m.oklch.l)}</td><td class="num mono">${f3(m.oklch.c)}</td><td class="num mono">${Math.round(m.oklch.h ?? solved.requested.h)}</td>
+      <td class="num mono">${f3(solved.requested.c)}<span class="arrow">→</span>${f3(m.oklch.c)}</td>
+      <td class="num mono">${solved.target}</td><td class="num mono hit">${f1(m.absLc)}</td>
     </tr>`);
   }
   return header(
     'Generated: hue and chroma picked, lightness solved.',
-    'Bisect OKLCH lightness until the hex hits its |Lc| target. Chroma is cut at each step to stay in sRGB.',
+    'The solver bisects OKLCH lightness until the hex hits its |Lc| target, and cuts chroma at each step to stay in sRGB.',
   ) + `<table class="table">
     <thead><tr><th>sample</th><th>role</th><th>hex</th><th class="num">L</th><th class="num">C</th><th class="num">h</th>
     <th class="num">C asked → kept</th><th class="num">target |Lc|</th><th class="num">measured</th></tr></thead>

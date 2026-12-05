@@ -1,12 +1,13 @@
 # Contrast theme
 
 - **Track**: a new one, colour systems
-- **Style**: three dark editor themes side by side in JetBrains Mono, with each colour's measured contrast set as the type
+- **Style**: three dark editor themes side by side, code and numbers in JetBrains Mono and prose in Atkinson Hyperlegible Next, with each colour's measured contrast set as the type
 - **Technique**: each token role gets a hue, a chroma and an APCA Lc target; the solver bisects OKLCH lightness until the 8-bit colour hits the target against the background, cutting chroma back into sRGB at every step, and then every theme is measured the same way
 - **Status**: kit ready
 - **Run**: `npm install`, then `npm test`. `npm run build` prints the measurements, `npm run serve` opens the views at the printed URL (`?view=hero`, `?view=chart`, `?view=palette`), and `npm run capture` writes the stills to `post/`.
 - **Credits**:
   - JetBrains Mono, by the JetBrains Mono Project Authors, SIL Open Font License 1.1, from [google/fonts](https://github.com/google/fonts/tree/main/ofl/jetbrainsmono). License in `fonts/OFL-jetbrains-mono.txt`.
+  - Atkinson Hyperlegible Next, by the Atkinson Hyperlegible Next Project Authors for the Braille Institute, SIL Open Font License 1.1, from [google/fonts](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegiblenext). License in `fonts/OFL-atkinson-hyperlegible-next.txt`.
   - Catppuccin Mocha colours from [`@catppuccin/palette@1.8.0`](https://www.npmjs.com/package/@catppuccin/palette), MIT.
   - Ayu Dark colours from [`ayu@9.1.0`](https://www.npmjs.com/package/ayu), MIT.
   - Contrast from [`apca-w3@0.1.9`](https://www.npmjs.com/package/apca-w3), Limited W3 License (see below). Colour maths from [`culori@4.0.2`](https://www.npmjs.com/package/culori), MIT.
@@ -93,7 +94,7 @@ This experiment installs the package from npm and calls `APCAcontrast` and `sRGB
 - `src/measure.mjs`: Lc through apca-w3, OKLCH through culori.
 - `src/generate.mjs`: the targets, the hues and the solver.
 - `build.mjs`: measures all three themes, writes `data/themes.json`, prints the tables above.
-- `index.html`, `main.js`, `style.css`: the three views, 1280×720.
+- `index.html`, `main.js`, `style.css`: the three views, 1280×720. The page's own grey inks are solved the same way as the theme, to |Lc| 92, 68 and 50 against its background.
 - `capture.mjs`, `serve.mjs`: headless Chrome stills at 2×, with the stale-frame check from captive-portal.
 - `test/theme.test.mjs`: the gamut and ±1 Lc checks.
 

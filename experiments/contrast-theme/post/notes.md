@@ -49,4 +49,5 @@ APCA's own guidance, from the apca-w3 0.1.9 README's font lookup notes: no text 
 ## Credits
 
 - JetBrains Mono, the JetBrains Mono Project Authors, SIL Open Font License 1.1.
+- Atkinson Hyperlegible Next, the Atkinson Hyperlegible Next Project Authors (Braille Institute), SIL Open Font License 1.1.
 - Catppuccin palette, MIT. Ayu palette, MIT. The themes' names are used to identify what was measured.

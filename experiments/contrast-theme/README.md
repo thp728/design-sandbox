@@ -12,20 +12,11 @@
   - Ayu Dark colours from [`ayu@9.1.0`](https://www.npmjs.com/package/ayu), MIT.
   - Contrast from [`apca-w3@0.1.9`](https://www.npmjs.com/package/apca-w3), Limited W3 License (see below). Colour maths from [`culori@4.0.2`](https://www.npmjs.com/package/culori), MIT.
 
-## What I found
+## The question
 
-Going in, I figured Catppuccin Mocha's pastels were under-contrasted, and that Ayu Dark had the contrast but went harsh. So I measured the APCA contrast of every token role in both. I was half wrong.
+Catppuccin's pastels feel easy on the eyes but under-contrasted, and Ayu feels like it has the contrast but goes harsh in dark mode. That was the hypothesis. Contrast is measurable, so this measures it: the APCA Lc of each token role in both themes, and in a third theme solved from contrast targets.
 
-- Catppuccin is uneven more than it's low. Its syntax colours span 29.4 Lc, from functions at 59.1 to types at 88.4, and types sit above its own body text.
-- Ayu is lower contrast than Catppuccin on 7 of 8 roles. Its colours are more saturated, with OKLCH chroma of 0.13 to 0.18 against Catppuccin's 0.07 to 0.12. I think the saturation is what reads as harsh.
-- The sRGB gamut ties the two together. On a dark background, high contrast forces a colour light, and a light blue, violet or orange can't hold much chroma.
-- A third theme, solved from contrast targets I picked, puts all six syntax colours between Lc 74.8 and 75.1.
-
-![Three dark editor panels, Catppuccin Mocha, Ayu Dark and Generated, each showing the same code with the APCA contrast of eight token roles listed underneath.](post/contrast-theme.png)
-
-![A chart with one row per theme, APCA contrast across and OKLCH chroma up. Catppuccin's syntax colours spread wide at low chroma, Ayu's sit lower and more saturated, and the generated theme's six stack at Lc 75.](post/contrast-theme-2.png)
-
-![A table of the generated theme's colours: sample, role, hex, OKLCH values, the chroma asked for and kept, and the target and measured contrast.](post/contrast-theme-3.png)
+The write-up for the post, which the X and LinkedIn posts link to, is [`post/writeup.md`](post/writeup.md). This README is the lab notes.
 
 ## Result
 
@@ -108,5 +99,6 @@ This experiment installs the package from npm and calls `APCAcontrast` and `sRGB
 - `index.html`, `main.js`, `style.css`: the three views, 1280×720. The page's own grey inks are solved the same way as the theme, to |Lc| 92, 68 and 50 against its background.
 - `capture.mjs`, `serve.mjs`: headless Chrome stills at 2×, with the stale-frame check from captive-portal.
 - `test/theme.test.mjs`: the gamut and ±1 Lc checks.
+- `post/`: the stills, `notes.md` and `writeup.md`.
 
 Later: export the generated theme for VS Code and use it for a week, since none of this measures how it feels in a long session.

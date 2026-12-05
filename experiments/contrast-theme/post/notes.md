@@ -4,6 +4,8 @@
 
 **Technique**: Every role gets a hue, a chroma and a target Lc (my choices: body text 90, syntax 75, comments 50). The solver bisects OKLCH lightness until the 8-bit hex hits the target against the background, cutting chroma back into sRGB at each step. The published themes are measured the same way.
 
+**Write-up**: `writeup.md` in this folder is the long version that the X and LinkedIn posts link to.
+
 ## Numbers
 
 APCA 0.0.98G-4g constants, via `apca-w3@0.1.9`. |Lc| of each role's hex against the theme's own editor background (the sign is negative for light on dark).

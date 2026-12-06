@@ -37,6 +37,7 @@ Coding agents in T3 Code (Cursor and Codex) build the experiments. Impeccable is
 
 - Subjects are personal or fictional. No employer or client material.
 - Fonts, images and icons must be licensed for public use, since any piece may be posted. Each experiment's README credits every source with its license.
+- One exception: an unsolicited redesign of a public product, such as a captive portal, may use that product's name and the operator's own marks. The piece must say it's a redesign concept, unaffiliated with the operator, both in the frame and in the post. Still no employer or client products.
 - Photo sources for compositing, with terms checked on 2026-11-07. Check each image's own page before using it.
   - [The Met Open Access](https://www.metmuseum.org/policies/image-resources). Images marked Open Access are CC0 and free for any use. Trademark and publicity rights can still apply, and nothing may imply the Met endorses the work.
   - [NASA images and media](https://www.nasa.gov/nasa-brand-center/images-and-media/). Generally not copyrighted. Credit NASA, leave out its insignia and logos, and don't imply endorsement. Images marked as third-party copyright are excluded, and commercial use of a recognizable person needs their permission.

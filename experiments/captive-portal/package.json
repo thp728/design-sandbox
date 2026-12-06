@@ -1,0 +1,13 @@
+{
+  "name": "captive-portal",
+  "private": true,
+  "type": "module",
+  "description": "A redesign concept of the Pune Airport Wi-Fi captive portal, with split-flap digits.",
+  "scripts": {
+    "serve": "node serve.mjs",
+    "capture": "node capture.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1"
+  }
+}

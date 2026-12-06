@@ -64,6 +64,7 @@ One line per experiment. Its status lives in its README.
 
 - Path-traced object on exact black: [oled-wallpaper](experiments/oled-wallpaper/)
 - A quiet product UI with split-flap digits as its one signature detail: [captive-portal](experiments/captive-portal/)
+- Three dark editor themes side by side, each colour's measured APCA contrast set as the type: [contrast-theme](experiments/contrast-theme/)
 
 Elsewhere: dither plus a little ascii, hover to explore, click to flip the filter. That's Tejas's site hero, on his personal laptop.
 

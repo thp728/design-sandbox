@@ -1,0 +1,23 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "design-sandbox",
+  "homepage": "http://localhost:3000",
+  "items": [
+    {
+      "name": "split-flap",
+      "type": "registry:ui",
+      "title": "Split flap",
+      "description": "A split-flap cell and a row of them. Each flip falls to the hinge, then lands, after a few characters pass by.",
+      "files": [{ "path": "components/ui/split-flap.tsx", "type": "registry:ui" }]
+    },
+    {
+      "name": "captive-portal",
+      "type": "registry:component",
+      "title": "Captive portal",
+      "description": "A Wi-Fi login in three steps, number, texted code and online, with split-flap digits and a departures-style board.",
+      "dependencies": ["lucide-react"],
+      "registryDependencies": ["http://localhost:3000/r/split-flap.json"],
+      "files": [{ "path": "components/captive-portal.tsx", "type": "registry:component" }]
+    }
+  ]
+}

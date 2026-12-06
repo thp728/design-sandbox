@@ -39,3 +39,7 @@ ffmpeg -i post/<slug>.mp4 -vf scale=-2:720 -c:v libx264 -b:v 2M -maxrate 2M -buf
 ```
 
 Watch it in QuickTime with the window about 390 points wide, the width of a phone feed. If dither, grain, halftone or small type turns to mush, make it coarser and export again. X doesn't document its re-encode, so compare this check with the first real upload and adjust it. Install ffmpeg with `brew install ffmpeg` when it's missing.
+
+## Studio
+
+`studio/` is a Next.js app that turns experiments into components, served as a shadcn registry. Its [README](studio/README.md) has the steps for adding one. An experiment stays the source of the post kit; the component is a separate rebuild, so changing one doesn't change the other. Use `pnpm` there, and read `studio/AGENTS.md` before writing Next.js code.

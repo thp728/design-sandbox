@@ -10,7 +10,7 @@ web
 
 Chosen per experiment. The default is plain HTML, CSS and JS in the experiment folder, with no build step. Compositing happens in code: WebGL and GLSL, SVG filters (`feTurbulence`, `feDisplacementMap`, `feColorMatrix`), Canvas, and three.js. Playwright captures stills and ffmpeg encodes clips. This Mac has no Photoshop, Illustrator or Figma.
 
-Experiments worth reusing become components in `studio/`: a Next.js app with Tailwind and shadcn that serves them as a shadcn registry.
+Every experiment becomes a component in `studio/`: a Next.js app with Tailwind and shadcn that serves them as a shadcn registry.
 
 ## Users
 
@@ -20,7 +20,7 @@ Tejas Page builds and judges the pieces. The audience is people on X who follow 
 
 A sandbox for exploring visual styles and making original pieces to post on X. It feeds the design engineering and creative coding side of Tejas's public profile as a product engineer. His eye comes from Photoshop and Illustrator compositing in college and from videography, so the work leans on texture, compositing and motion.
 
-Each experiment tries one style and one technique, and ends in a post kit, which AGENTS.md defines. A piece succeeds when it's worth posting and Tejas can explain how it's made.
+Each experiment tries one style and one technique. It ends as a real component or interface people can use, added to the shadcn registry in `studio/` and shown on Tejas's personal site, and in a post kit, which AGENTS.md defines. A looped video alone isn't the goal, as the captive-portal redesign was; the clip is how a post shows the component. A piece succeeds when it's worth posting, people can use it, and Tejas can explain how it's made.
 
 Starting tracks, not limits:
 
@@ -54,7 +54,7 @@ The best-performing post so far is Tejas's site hero: dither plus a little ascii
 - One idea per piece.
 - Each piece names its style and technique, and the technique fits in a sentence or two.
 - Learn the technique, never recreate the piece: take how an effect works and apply it to your own subject, composition and palette. [REFERENCES.md](REFERENCES.md) holds the references.
-- Each experiment is self-contained in its own folder. Nothing becomes shared tooling until a second experiment needs it. `studio/` is the one deliberate exception: it's where finished experiments become installable components.
+- Each experiment is self-contained in its own folder. Nothing becomes shared tooling until a second experiment needs it. `studio/` is the one deliberate exception: it's where every finished experiment becomes an installable component.
 
 ## Accessibility & Inclusion
 

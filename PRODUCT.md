@@ -24,7 +24,7 @@ Each experiment tries one style and one technique. It ends as a real component o
 
 Starting tracks, not limits:
 
-- Poster studies: print-style compositing in code, as stills or a short motion version.
+- Poster studies: print-style compositing in code, as an interactive poster that reacts to input, like the site hero.
 - Texture and shader studies: dither, halftone, ascii, grain, displacement.
 - Micro-interactions, each with its technique explained.
 - Interfaces for AI agents: thinking, streaming, tool calls.

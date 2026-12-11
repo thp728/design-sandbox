@@ -4,7 +4,7 @@
 - **Style**: a night alley restyled by distance, from sharp photo to film grain to bloomed ASCII to a halftone pixel matrix, dark and tuned for true black
 - **Technique**: a depth map from Depth Anything V2 drives every effect continuously (blur radius, grain amount, glyph size and density, matrix cell size, colour and the mix between layers) from each pixel's distance to a focal plane, with no fixed bands
 - **Learned from**: [@kail_designs](https://x.com/kail_designs/status/2130915619797389761) (ASCII, bloom and grids), [@unseenai](https://x.com/unseenai/status/2130779827762327628) (grainy soft focus), [@macbethAI](https://x.com/macbethAI/status/2130829271988105398) (spectral pixel matrix)
-- **Status**: exploring
+- **Status**: kit ready
 - **Run**: `./fetch.sh`, then `uv run --no-project -q --with pillow --with numpy --with scipy python -I composite.py` for the three wallpapers in `out/`
 - **Credits**:
   - Photo: "Karaköy at night" by Tolga Ahmetler, [Unsplash](https://unsplash.com/photos/0ad86b14290f), under the [Unsplash License](https://unsplash.com/license). Kept out of git; `fetch.sh` downloads it.
@@ -32,3 +32,17 @@
 | The same, darker (black point at 14/255) | `phone-dark` | 1080×2400 | 71.8% |
 | MacBook Pro 16" built-in screen | `macbook` | 3456×2234 | 37.1% |
 | LG UltraGear | `lg` | 2560×1440 | 34.5% |
+
+## Post kit
+
+`post/` holds the X post: the still (`depth-composite.png`), a 12 s looping clip of the focus pulling from the end of the alley to the street and back (`depth-composite.mp4`), a four-image `breakdown/`, and `notes.md`, with the point, alt text and credits.
+
+- Still and breakdown: `composite.py square --layers` for the still, then `composite.py square --solo photo`, `--solo ascii` and `--solo matrix` for each layer at full strength across the frame. `01-photo-and-depth.png` puts the photo crop and its depth map side by side.
+- Clip frames: `composite.py square --clip` writes 360 PNGs to `out/clip/` in about 30 s.
+- Encode: this Mac has no ffmpeg, so the frames were encoded on the personal laptop with the ffmpeg bundled in `imageio-ffmpeg`, from an ephemeral `uv run --with imageio-ffmpeg`:
+
+  ```sh
+  ffmpeg -framerate 30 -i clip/frame_%04d.png -c:v libx264 -profile:v high -preset slow -crf 16 -pix_fmt yuv420p -movflags +faststart -an depth-composite.mp4
+  ```
+
+The square crop scales glyphs and matrix cells by 1.8, set in `SIZES`. At the wallpapers' scale, X's 720p re-encode turned the glyphs into horizontal lines; at 1.8 they still read as characters.

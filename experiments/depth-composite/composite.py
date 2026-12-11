@@ -31,15 +31,17 @@ FONT = "/System/Library/Fonts/Menlo.ttc"
 FOCUS = 0.12  # the far end of the alley, where the scooter is
 SPREAD = 0.5  # disparity in front of the focal plane at which the matrix has fully taken over
 SPREAD_BACK = 1.2  # the same, behind it
-# name: (width, height, crop centre as a fraction of the photo, spread, black point)
+# name: (width, height, crop centre as a fraction of the photo, spread, black point, marks)
 # The phone's tall crop leaves out the near walls, so a smaller spread brings the effects
 # in sooner. The black point maps everything at or below it to 0 and rescales the rest.
+# Marks scales glyphs and matrix cells: the square is the post crop, and X shows it at
+# 720p, where glyphs at wallpaper size read as lines instead of characters.
 SIZES = {
-    "phone": (1080, 2400, (0.55, 0.5), 0.38, 0),
-    "phone-dark": (1080, 2400, (0.55, 0.5), 0.38, 14),
-    "macbook": (3456, 2234, (0.5, 0.5), SPREAD, 0),
-    "lg": (2560, 1440, (0.5, 0.5), SPREAD, 0),
-    "square": (1080, 1080, (0.55, 0.56), SPREAD, 0),
+    "phone": (1080, 2400, (0.55, 0.5), 0.38, 0, 1),
+    "phone-dark": (1080, 2400, (0.55, 0.5), 0.38, 14, 1),
+    "macbook": (3456, 2234, (0.5, 0.5), SPREAD, 0, 1),
+    "lg": (2560, 1440, (0.5, 0.5), SPREAD, 0, 1),
+    "square": (1080, 1080, (0.55, 0.56), SPREAD, 0, 1.8),
 }
 # far (D = 0) to near (D = 1); the far end blends with the source colour instead
 PALETTE = np.array([
@@ -122,12 +124,20 @@ def level_weights(p, cw, ch, n):
     return out
 
 
-def variable_blur(base, sig, u):
-    """Per-pixel Gaussian blur: interpolate a stack of blurs in log radius."""
-    levels = np.array([0, 1, 2, 4, 8, 16, 32], np.float32) * u
+BLUR_LEVELS = np.array([0, 1, 2, 4, 8, 16, 32], np.float32)
+
+
+def blur_stack(base, u):
+    """The photo at each blur radius in BLUR_LEVELS * u, for variable_blur."""
     stack = [np.asarray(base, np.float32) / 255]
-    for s in levels[1:]:
+    for s in BLUR_LEVELS[1:] * u:
         stack.append(np.asarray(base.filter(ImageFilter.GaussianBlur(float(s))), np.float32) / 255)
+    return stack
+
+
+def variable_blur(stack, sig, u):
+    """Per-pixel Gaussian blur: interpolate the stack in log radius."""
+    levels = BLUR_LEVELS * u
     pos = np.interp(sig, levels, np.arange(len(levels)))
     i0 = np.floor(pos).astype(int).clip(0, len(levels) - 2)
     f = (pos - i0)[..., None]
@@ -211,46 +221,62 @@ def depth_edges(D, u):
     return smooth(g, 0.004, 0.02)
 
 
-def render(src, kind, focus=FOCUS, layers=False):
-    w, h, centre, spread, black = SIZES[kind]
+def prepare(src, kind):
+    """Everything about a crop that doesn't depend on the focal plane, computed once."""
+    w, h, centre, spread, black, marks = SIZES[kind]
     sw, sh = src.size
     box = crop_box(sw, sh, w, h, centre)
     base = src.resize((w, h), Image.LANCZOS, box=box)
     a = np.asarray(base, np.float32) / 255
     u = min(w, h) / 1080  # 1 at phone and post size
     D = load_depth(DEPTH, src.size, box, w, h)
-    # most walls sit within 0.4 of the far end, so t reaches 1 well before the nearest pixel
-    # behind the focal plane counts for less, so the sky only softens at the default focus
     # The effects follow a softened copy of the depth map, so where depth jumps, such as a
     # wall's edge against the alley, the change of effect still spreads over a few cells.
     Ds = gaussian_filter(D, 0.015 * min(w, h))
-    t = np.clip(np.where(Ds >= focus, (Ds - focus) / spread, (focus - Ds) / SPREAD_BACK), 0, 1)
-
     # colour: source hue far away, the palette up close
-    L = lum_of(a)
     k = smooth(Ds, 0.04, 0.32)[..., None]
-    hue = hue_of(a) * (1 - k) + palette(Ds) * k
+    rng = np.random.default_rng(7)
+    return dict(
+        w=w, h=h, u=u, marks=marks, spread=spread, black=black, base=base, D=D, Ds=Ds, k=k,
+        L=lum_of(a), hue=hue_of(a) * (1 - k) + palette(Ds) * k, blurs=blur_stack(base, u),
+        grain=gaussian_filter(rng.normal(0, 1, (h, w)).astype(np.float32), 0.45 * u) * 1.6,
+        edges=depth_edges(D, u),
+    )
+
+
+def render(src, kind, focus=FOCUS, layers=False, solo=None):
+    return compose(prepare(src, kind), focus, layers, solo)
+
+
+def compose(sc, focus=FOCUS, layers=False, solo=None):
+    """The composite at one focal plane. solo names one layer to show at full weight
+    everywhere, its sizes still set by depth, for the breakdown."""
+    w, h, u, base, D, Ds, k, L, hue = (sc[n] for n in "w h u base D Ds k L hue".split())
+    # most walls sit within 0.4 of the far end, so t reaches 1 well before the nearest pixel;
+    # behind the focal plane counts for less, so the sky only softens at the default focus
+    t = np.clip(np.where(Ds >= focus, (Ds - focus) / sc["spread"], (focus - Ds) / SPREAD_BACK), 0, 1)
 
     # layer weights, broad overlapping curves on t
     w_photo = 1 - smooth(t, 0.05, 0.6)
     w_ascii = smooth(t, 0.03, 0.4) * (1 - smooth(t, 0.5, 0.98))
     w_matrix = smooth(t, 0.35, 0.9)
+    if solo:
+        w_photo, w_ascii, w_matrix = (np.full_like(t, float(solo == n)) for n in ("photo", "ascii", "matrix"))
 
     # photo: blur radius and grain amount grow with t
     sig = 14 * u * smooth(t, 0.0, 0.7) ** 1.3
-    blur = variable_blur(base, sig, u)
+    blur = variable_blur(sc["blurs"], sig, u)
     Vb = np.clip((lum_of(blur) - 0.035) / 0.6, 0, 1) ** 1.25
     hb = hue_of(blur) * (1 - k) + palette(Ds) * k
-    rng = np.random.default_rng(7)
-    grain = gaussian_filter(rng.normal(0, 1, (h, w)).astype(np.float32), 0.45 * u) * 1.6
+    grain = sc["grain"]  # the same grain every frame, so a clip doesn't flicker
     gamt = (3 + 26 * smooth(t, 0.0, 0.5))[..., None]
     photo = hb * (Vb * 245)[..., None] + grain[..., None] * gamt * (0.02 + Vb[..., None])
     photo *= w_photo[..., None]
 
     La = np.clip((L - 0.03) / 0.42, 0, 1) ** 0.9  # walls are dark, so lift them for the glyphs
-    asc, grid = ascii_layer(La, hue, t, w_ascii, u, w, h)
-    mat = matrix_layer(L, hue, t, w_matrix, u, w, h)
-    edge = depth_edges(D, u)[..., None] * palette(np.clip(D + 0.15, 0, 1)) * 90 * smooth(t, 0.1, 0.5)[..., None]
+    asc, grid = ascii_layer(La, hue, t, w_ascii, u * sc["marks"], w, h)
+    mat = matrix_layer(L, hue, t, w_matrix, u * sc["marks"], w, h)
+    edge = sc["edges"][..., None] * palette(np.clip(D + 0.15, 0, 1)) * 90 * smooth(t, 0.1, 0.5)[..., None]
     edge = np.asarray(Image.fromarray(np.clip(edge, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2 * u)), np.float32)
 
     img = photo + asc + mat + edge + (grid * 9)[..., None] * hue
@@ -259,8 +285,8 @@ def render(src, kind, focus=FOCUS, layers=False):
     vy, vx = np.mgrid[0:h, 0:w].astype(np.float32)
     edge_dist = np.minimum.reduce([vx, w - 1 - vx, vy, h - 1 - vy]) / (0.06 * min(w, h))
     img *= smooth(edge_dist, 0, 1)[..., None]
-    if black:
-        img = np.clip(img - black, 0, None) * 255 / (255 - black)
+    if sc["black"]:
+        img = np.clip(img - sc["black"], 0, None) * 255 / (255 - sc["black"])
     img[img.max(-1) < 4] = 0  # pure black for OLED
     out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
     passes = None
@@ -278,6 +304,52 @@ def render(src, kind, focus=FOCUS, layers=False):
     return out, passes
 
 
+# The clip: hold at the far focus, pull to the near one, hold, pull back, hold. The last
+# frame leads straight into the first, so it loops.
+FOCUS_NEAR = 0.7
+CLIP = [(1.5, None), (4.0, "in"), (2.0, None), (4.0, "out"), (0.5, None)]  # (seconds, move)
+FPS = 30
+
+
+def clip_focus(i):
+    """Focal plane for frame i, with a smootherstep ease on each move."""
+    tsec, f = i / FPS, FOCUS
+    for dur, move in CLIP:
+        if tsec < dur:
+            x = tsec / dur
+            e = x * x * x * (x * (x * 6 - 15) + 10)
+            return FOCUS + (FOCUS_NEAR - FOCUS) * (e if move == "in" else 1 - e) if move else f
+        tsec -= dur
+        f = FOCUS_NEAR if move == "in" else FOCUS if move == "out" else f
+    return f
+
+
+_scene = None
+
+
+def _clip_init(kind):
+    global _scene
+    _scene = prepare(Image.open(PHOTO).convert("RGB"), kind)
+
+
+def _clip_frame(job):
+    i, out = job
+    im, _ = compose(_scene, clip_focus(i))
+    im.save(os.path.join(out, f"frame_{i:04d}.png"))
+    return i
+
+
+def render_clip(kind, out):
+    """Write every frame of the focus pull as a PNG, in parallel."""
+    from multiprocessing import get_context
+    os.makedirs(out, exist_ok=True)
+    n = round(sum(d for d, _ in CLIP) * FPS)
+    with get_context("spawn").Pool(max(1, os.cpu_count() - 2), _clip_init, (kind,)) as pool:
+        for done, _ in enumerate(pool.imap_unordered(_clip_frame, [(i, out) for i in range(n)]), 1):
+            if done % 60 == 0 or done == n:
+                print(f"{done}/{n} frames")
+
+
 def black_share(im):
     return float((np.asarray(im).max(2) == 0).mean())
 
@@ -288,7 +360,12 @@ if __name__ == "__main__":
     ap.add_argument("--focus", type=float, default=FOCUS)
     ap.add_argument("--out", default=os.path.join(HERE, "out"))
     ap.add_argument("--layers", action="store_true")
+    ap.add_argument("--solo", choices=["photo", "ascii", "matrix"], help="one layer at full weight everywhere")
+    ap.add_argument("--clip", action="store_true", help="render the focus-pull frames of the first kind to OUT/clip")
     opts = ap.parse_args()
+    if opts.clip:
+        render_clip(opts.kinds.split(",")[0], os.path.join(opts.out, "clip"))
+        raise SystemExit
     focus, out, kinds = opts.focus, opts.out, opts.kinds.split(",")
     src = Image.open(PHOTO).convert("RGB")
     os.makedirs(out, exist_ok=True)
@@ -296,8 +373,8 @@ if __name__ == "__main__":
     report = json.load(open(report_path)) if os.path.exists(report_path) else {}
     for kind in kinds:
         w, h = SIZES[kind][:2]
-        im, passes = render(src, kind, focus, opts.layers)
-        p = os.path.join(out, f"depth-composite_{kind}_{w}x{h}.png")
+        im, passes = render(src, kind, focus, opts.layers, opts.solo)
+        p = os.path.join(out, f"depth-composite_{kind}_{w}x{h}{'_' + opts.solo if opts.solo else ''}.png")
         im.save(p, optimize=True)
         report[kind] = round(black_share(im) * 100, 1)
         print(f"{os.path.basename(p)}: pure black {report[kind]}%, {os.path.getsize(p) / 1e6:.1f} MB")

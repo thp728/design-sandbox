@@ -14,10 +14,10 @@
 ## How it works
 
 1. `depth/estimate.py` runs Depth Anything V2 Large twice on a CUDA machine: at 518 px on the short side, the model's training size, for the scene's layout, and at 1932 px for edges and wires. It keeps the low frequencies of the first pass and the high frequencies of the second, and writes 16-bit disparity to `depth/w9-depth.png`, with its inputs and fit in `depth/w9-depth.json`. It ran on the personal laptop's RTX 4060 in a few seconds, from an ephemeral `uv run --with torch --with transformers --with pillow --with numpy` environment; this Mac can't download the model. The map is committed, so rendering needs no GPU.
-2. `composite.py` crops the photo and the depth map for each screen and computes `t`, each pixel's distance from the focal plane in disparity, counted at a third the rate behind it. Every effect is a smooth function of `t`:
-   - photo: Gaussian blur radius from 0 to 14 px, interpolated across a stack of blurs, and grain amount, both growing with `t`; its weight fades out from `t` 0.08 to 0.5;
-   - ASCII: fades in from 0.05, out by 0.92; glyphs need less light to show as `t` grows, so density grows; glyph size doubles on a nested grid, where each coarse cell replaces the four fine cells inside it with a probability that rises with `t`;
-   - pixel matrix: fades in from 0.42; square side tracks the square root of brightness, so cells shrink to nothing instead of switching off; cell size grows over three nested grid levels the same way;
+2. `composite.py` crops the photo and the depth map for each screen and computes `t`, each pixel's distance from the focal plane in disparity, counted at a third the rate behind it. `t` comes from a softened copy of the depth map, so even a depth jump, such as a wall's edge, changes the effects over a few cells. Every effect is a smooth function of `t`:
+   - photo: Gaussian blur radius from 0 to 14 px, interpolated across a stack of blurs, and grain amount, both growing with `t`; its weight fades out from `t` 0.05 to 0.6;
+   - ASCII: fades in from 0.03, out by 0.98; glyphs need less light to show as `t` grows, so density grows; glyph size doubles, from 7.5 px at phone scale, on a nested grid whose coarse cells sit exactly over four fine ones and blend in over them as `t` rises;
+   - pixel matrix: fades in from 0.35; square side tracks the square root of brightness, so cells shrink to nothing instead of switching off; cell size grows from 3 px at phone scale over three nested grid levels, the fine squares shrinking as the coarse square over them grows;
    - colour: the source hue at the far end, then a palette from amber through rose, violet, blue and teal to green up close;
    - depth edges: a faint rim where depth jumps, such as the sign against the wall.
 3. A vignette takes the frame edges to black, and anything below 4/255 becomes 0 for OLED screens.
@@ -28,7 +28,7 @@
 
 | Screen | Kind | Size | Pure black |
 | --- | --- | --- | --- |
-| Nothing Phone (1), AMOLED | `phone` | 1080×2400 | 57.6% |
-| The same, darker (black point at 14/255) | `phone-dark` | 1080×2400 | 76.5% |
-| MacBook Pro 16" built-in screen | `macbook` | 3456×2234 | 40.5% |
-| LG UltraGear | `lg` | 2560×1440 | 38.8% |
+| Nothing Phone (1), AMOLED | `phone` | 1080×2400 | 51.2% |
+| The same, darker (black point at 14/255) | `phone-dark` | 1080×2400 | 71.8% |
+| MacBook Pro 16" built-in screen | `macbook` | 3456×2234 | 37.1% |
+| LG UltraGear | `lg` | 2560×1440 | 34.5% |

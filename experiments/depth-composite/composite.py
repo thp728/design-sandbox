@@ -13,8 +13,9 @@ into bands. As t grows:
   - ASCII glyphs fade in, growing in size and density, with bloom;
   - a halftone pixel matrix takes over, its cells growing; each square's side tracks
     brightness, so cells shrink to nothing instead of switching off.
-Glyph and cell sizes change on nested grids: a coarse cell replaces the finer cells
-inside it with a probability that grows with t, so sizes mix instead of switching. Colour runs from the source hue at the far end through
+Glyph and cell sizes change on nested grids that share an origin: a coarse cell blends
+in over the four finer cells it replaces as t grows. The effects follow a softened copy
+of the depth map, so even a depth jump changes them over a few cells, not at a line. Colour runs from the source hue at the far end through
 a palette up close. Depth edges, such as the sign against the wall, get a faint rim.
 Everything below 4/255 is set to 0 for OLED screens.
 """
@@ -104,22 +105,21 @@ def expand(cells, cw, ch, h, w):
     return np.repeat(np.repeat(cells, ch, 0), cw, 1)[:h, :w]
 
 
-def nested_levels(p, cw, ch, n, seed):
-    """Pick a grid level per pixel for nested grids whose cells are (cw, ch) * 2**k.
+def level_weights(p, cw, ch, n):
+    """Crossfade weights for nested grids whose cells are (cw, ch) * 2**k.
 
-    p is the wanted level, 0 to n - 1, per pixel. A level-k cell replaces the four finer
-    cells inside it with probability p - (k - 1), drawn once per cell, so cell size grows
-    with p by changing the mix of sizes, never by overlapping two grids.
+    p is the wanted level, 0 to n - 1, per pixel. Each level's weight is a tent around its
+    index, averaged over that level's own cells, so a mark has one weight per cell and the
+    weights of the levels sum to about 1. The grids share an origin, so a coarse cell sits
+    exactly over the four fine cells it replaces, and the swap is a blend, not a cut.
     """
     h, w = p.shape
-    rng = np.random.default_rng(seed)
-    level = np.zeros((h, w), np.int8)
-    for k in range(1, n):
+    out = []
+    for k in range(n):
+        tent = np.clip(1 - np.abs(p - k), 0, 1)
         kw, kh = cw * 2**k, ch * 2**k
-        pc = cells_of(p[..., None], kw, kh)[..., 0]
-        use = (pc - (k - 1)) > rng.random(pc.shape)
-        level[expand(use, kw, kh, h, w)] = k
-    return level
+        out.append(expand(cells_of(tent[..., None], kw, kh), kw, kh, h, w)[..., 0])
+    return out
 
 
 def variable_blur(base, sig, u):
@@ -151,10 +151,12 @@ def glyph_masks(fs, cw, ch):
 
 
 def ascii_layer(L, hue, t, wa, u, w, h):
-    """ASCII glyphs on nested grids: glyphs get bigger and denser as t grows."""
-    fs0 = 11 * u
+    """ASCII glyphs on two nested grids: glyphs get bigger and denser as t grows."""
+    fs0 = 7.5 * u
     cw0, ch0 = int(round(fs0 * 0.62)), int(round(fs0 * 1.25))
-    level = nested_levels(smooth(t, 0.25, 0.75), cw0, ch0, 2, seed=3)
+    lw = level_weights(smooth(t, 0.2, 0.85), cw0, ch0, 2)
+    # two overlapping glyphs read as a smudge, so keep the band where both show narrow
+    lw = [smooth(x, 0.25, 0.75) for x in lw]
     out = np.zeros((h, w, 3), np.float32)
     for k in range(2):
         cw, ch = cw0 * 2**k, ch0 * 2**k
@@ -167,33 +169,37 @@ def ascii_layer(L, hue, t, wa, u, w, h):
         # density: cells need more light to show where t is small, so the ASCII thins out
         # toward the focal plane instead of stopping at a line
         thresh = 0.38 - 0.18 * smooth(tc, 0.15, 0.7)
-        show = smooth(Lc, thresh * 0.5, thresh) * wc
+        show = smooth(Lc, thresh * 0.4, thresh) * wc
         col = expand(huec * (70 + 185 * Lc[..., None]) * show[..., None], cw, ch, h, w)
-        out += np.where((level == k)[..., None], alpha[..., None] * col, 0)
+        out += alpha[..., None] * col * lw[k][..., None]
     grid = np.zeros((h, w), np.float32)
-    grid[::ch0 * 6, :] = 1
-    grid[:, ::cw0 * 6] = 1
+    grid[::ch0 * 8, :] = 1
+    grid[:, ::cw0 * 8] = 1
     return out, grid * wa
 
 
 def matrix_layer(L, hue, t, wm, u, w, h):
-    """Halftone squares on nested grids, side ~ sqrt(brightness), cells growing with t."""
-    c0 = max(3, int(round(5 * u)))
-    level = nested_levels(2 * smooth(t, 0.45, 1.0), c0, c0, 3, seed=5)
+    """Halftone squares on three nested grids, side ~ sqrt(brightness), cells growing with t.
+
+    Between two sizes, the fine squares shrink as the coarse square over them grows, so
+    the area each level covers follows its weight and nothing switches on or off.
+    """
+    c0 = max(2, int(round(3 * u)))
+    lw = level_weights(2 * smooth(t, 0.4, 1.0), c0, c0, 3)
     Ln = np.clip((L - 0.03) / 0.4, 0, 1)  # the near field is dark, so lift it a little
     out = np.zeros((h, w, 3), np.float32)
     for k in range(3):
         c = c0 * 2**k
-        mc = cells_of(np.dstack([Ln, hue, wm]), c, c)
-        Lm, huem, wc = mc[..., 0], mc[..., 1:4], mc[..., 4]
+        mc = cells_of(np.dstack([Ln, hue, wm, lw[k]]), c, c)
+        Lm, huem, wc, lk = mc[..., 0], mc[..., 1:4], mc[..., 4], mc[..., 5]
         Lm = Lm * smooth(Lm, 0.1, 0.3)  # very dark cells shrink away rather than leave specks
-        side = (c - 1.5) * np.sqrt(Lm * wc)  # the layer weight shrinks squares, never cuts them
+        side = (c - 1) * np.sqrt(Lm * wc * lk)  # weights shrink squares, never cut them
         rows, cols = Lm.shape
         yy, xx = np.mgrid[0:c, 0:c].astype(np.float32) - (c - 1) / 2
         rr = np.tile(np.maximum(np.abs(yy), np.abs(xx)), (rows, cols))[:h, :w]
         sq = np.clip(expand(side[..., None], c, c, h, w)[..., 0] / 2 - rr + 0.5, 0, 1)
         col = sq[..., None] * expand(huem * (40 + 175 * Lm[..., None]), c, c, h, w)
-        out += np.where((level == k)[..., None], col, 0)
+        out = np.maximum(out, col)
     return out
 
 
@@ -215,23 +221,26 @@ def render(src, kind, focus=FOCUS, layers=False):
     D = load_depth(DEPTH, src.size, box, w, h)
     # most walls sit within 0.4 of the far end, so t reaches 1 well before the nearest pixel
     # behind the focal plane counts for less, so the sky only softens at the default focus
-    t = np.clip(np.where(D >= focus, (D - focus) / spread, (focus - D) / SPREAD_BACK), 0, 1)
+    # The effects follow a softened copy of the depth map, so where depth jumps, such as a
+    # wall's edge against the alley, the change of effect still spreads over a few cells.
+    Ds = gaussian_filter(D, 0.015 * min(w, h))
+    t = np.clip(np.where(Ds >= focus, (Ds - focus) / spread, (focus - Ds) / SPREAD_BACK), 0, 1)
 
     # colour: source hue far away, the palette up close
     L = lum_of(a)
-    k = smooth(D, 0.04, 0.32)[..., None]
-    hue = hue_of(a) * (1 - k) + palette(D) * k
+    k = smooth(Ds, 0.04, 0.32)[..., None]
+    hue = hue_of(a) * (1 - k) + palette(Ds) * k
 
     # layer weights, broad overlapping curves on t
-    w_photo = 1 - smooth(t, 0.08, 0.5)
-    w_ascii = smooth(t, 0.05, 0.3) * (1 - smooth(t, 0.55, 0.92))
-    w_matrix = smooth(t, 0.42, 0.85)
+    w_photo = 1 - smooth(t, 0.05, 0.6)
+    w_ascii = smooth(t, 0.03, 0.4) * (1 - smooth(t, 0.5, 0.98))
+    w_matrix = smooth(t, 0.35, 0.9)
 
     # photo: blur radius and grain amount grow with t
     sig = 14 * u * smooth(t, 0.0, 0.7) ** 1.3
     blur = variable_blur(base, sig, u)
     Vb = np.clip((lum_of(blur) - 0.035) / 0.6, 0, 1) ** 1.25
-    hb = hue_of(blur) * (1 - k) + palette(D) * k
+    hb = hue_of(blur) * (1 - k) + palette(Ds) * k
     rng = np.random.default_rng(7)
     grain = gaussian_filter(rng.normal(0, 1, (h, w)).astype(np.float32), 0.45 * u) * 1.6
     gamt = (3 + 26 * smooth(t, 0.0, 0.5))[..., None]
@@ -244,7 +253,7 @@ def render(src, kind, focus=FOCUS, layers=False):
     edge = depth_edges(D, u)[..., None] * palette(np.clip(D + 0.15, 0, 1)) * 90 * smooth(t, 0.1, 0.5)[..., None]
     edge = np.asarray(Image.fromarray(np.clip(edge, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2 * u)), np.float32)
 
-    img = photo + asc + mat + edge + (grid * 12)[..., None] * hue
+    img = photo + asc + mat + edge + (grid * 9)[..., None] * hue
     glow = Image.fromarray(np.clip(asc, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(20 * u))
     img = img + 0.45 * np.asarray(glow, np.float32)
     vy, vx = np.mgrid[0:h, 0:w].astype(np.float32)

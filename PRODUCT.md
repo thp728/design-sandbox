@@ -33,7 +33,7 @@ An idea worth coming back to is rebuilding a print technique so it moves and rea
 
 ## Operating Context
 
-Coding agents in T3 Code (Cursor and Codex) build the experiments. Impeccable is installed for both, and three.js skills sit in `.agents/skills/`. The repo is local only. Pieces leave it as post kits, and Tejas posts by hand. Hand compositing happens on his personal laptop and stays out of this repo.
+Coding agents in T3 Code (Cursor and Codex) build the experiments. Impeccable is installed for both, and three.js skills sit in `.agents/skills/`. The repo is on GitHub, pushed through `relay` from the work Mac. Pieces reach the audience as post kits, and Tejas posts by hand. Hand compositing happens on his personal laptop and stays out of this repo.
 
 ## Capabilities and Constraints
 

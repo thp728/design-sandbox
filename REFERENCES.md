@@ -19,6 +19,14 @@ Observed on 2026-11-07, with likes as of that day.
 - [@pulpxstyle](https://x.com/pulpxstyle/status/2118622125745688911), dusty gradient swatches. Image, 180 likes. Collections of muted, dusty gradients. Study low-saturation palettes, and grain that stops gradients from banding. Here that's gradients in OKLCH with a fine noise layer.
 
 
+### Shown for depth-composite, 2026-12-11
+
+Tejas showed these while picking wallpaper effects. Descriptions are the effects as named in that thread; likes weren't recorded.
+
+- [@kail_designs](https://x.com/kail_designs/status/2130915619797389761), "ASCII + Bloom + Grids", with a [second post](https://x.com/kail_designs/status/2121113593882333683) in the same style. Study ASCII shading from brightness, a bloom pass over the glyphs and a faint grid every few cells. Here that's glyphs picked from a brightness ramp per cell, a blurred copy added back, and grid lines every 6 cells.
+- [@unseenai](https://x.com/unseenai/status/2130779827762327628), grainy gradients. Study soft focus with heavy film grain, where the grain carries the texture. Here that's a blurred photo with Gaussian noise scaled by brightness.
+- [@macbethAI](https://x.com/macbethAI/status/2130829271988105398), spectral pixel-matrix art, with a [second post](https://x.com/macbethAI/status/2130738134661071132). Study a grid of squares whose size tracks brightness, coloured along a spectrum. Here that's a halftone of squares, side by the square root of brightness, coloured by depth.
+
 ### Saved references, imported 2026-11-08
 
 Publication dates come from the saved-content inventory. Save dates are unavailable. Descriptions come from post text; media has not been inspected for this import.

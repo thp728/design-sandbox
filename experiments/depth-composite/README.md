@@ -1,0 +1,34 @@
+# Depth composite
+
+- **Track**: texture and shader
+- **Style**: a night alley restyled by distance, from sharp photo to film grain to bloomed ASCII to a halftone pixel matrix, dark and tuned for true black
+- **Technique**: a depth map from Depth Anything V2 drives every effect continuously (blur radius, grain amount, glyph size and density, matrix cell size, colour and the mix between layers) from each pixel's distance to a focal plane, with no fixed bands
+- **Learned from**: [@kail_designs](https://x.com/kail_designs/status/2130915619797389761) (ASCII, bloom and grids), [@unseenai](https://x.com/unseenai/status/2130779827762327628) (grainy soft focus), [@macbethAI](https://x.com/macbethAI/status/2130829271988105398) (spectral pixel matrix)
+- **Status**: exploring
+- **Run**: `./fetch.sh`, then `uv run --no-project -q --with pillow --with numpy --with scipy python -I composite.py` for the three wallpapers in `out/`
+- **Credits**:
+  - Photo: "Karaköy at night" by Tolga Ahmetler, [Unsplash](https://unsplash.com/photos/0ad86b14290f), under the [Unsplash License](https://unsplash.com/license). Kept out of git; `fetch.sh` downloads it.
+  - Depth: [Depth Anything V2 Large](https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf) by Lihe Yang et al., under CC BY-NC 4.0, so the depth map and everything made from it is for non-commercial use.
+  - Font: Menlo, which ships with macOS, rendered into the image.
+
+## How it works
+
+1. `depth/estimate.py` runs Depth Anything V2 Large twice on a CUDA machine: at 518 px on the short side, the model's training size, for the scene's layout, and at 1932 px for edges and wires. It keeps the low frequencies of the first pass and the high frequencies of the second, and writes 16-bit disparity to `depth/w9-depth.png`, with its inputs and fit in `depth/w9-depth.json`. It ran on the personal laptop's RTX 4060 in a few seconds, from an ephemeral `uv run --with torch --with transformers --with pillow --with numpy` environment; this Mac can't download the model. The map is committed, so rendering needs no GPU.
+2. `composite.py` crops the photo and the depth map for each screen and computes `t`, each pixel's distance from the focal plane in disparity, counted at a third the rate behind it. Every effect is a smooth function of `t`:
+   - photo: Gaussian blur radius from 0 to 14 px, interpolated across a stack of blurs, and grain amount, both growing with `t`; its weight fades out from `t` 0.08 to 0.5;
+   - ASCII: fades in from 0.05, out by 0.92; glyphs need less light to show as `t` grows, so density grows; glyph size doubles on a nested grid, where each coarse cell replaces the four fine cells inside it with a probability that rises with `t`;
+   - pixel matrix: fades in from 0.42; square side tracks the square root of brightness, so cells shrink to nothing instead of switching off; cell size grows over three nested grid levels the same way;
+   - colour: the source hue at the far end, then a palette from amber through rose, violet, blue and teal to green up close;
+   - depth edges: a faint rim where depth jumps, such as the sign against the wall.
+3. A vignette takes the frame edges to black, and anything below 4/255 becomes 0 for OLED screens.
+
+## Outputs
+
+`composite.py [kinds]` writes to `out/`, with the pure-black share of each in `out/black.json`.
+
+| Screen | Kind | Size | Pure black |
+| --- | --- | --- | --- |
+| Nothing Phone (1), AMOLED | `phone` | 1080×2400 | 57.6% |
+| The same, darker (black point at 14/255) | `phone-dark` | 1080×2400 | 76.5% |
+| MacBook Pro 16" built-in screen | `macbook` | 3456×2234 | 40.5% |
+| LG UltraGear | `lg` | 2560×1440 | 38.8% |

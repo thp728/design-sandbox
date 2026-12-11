@@ -1,0 +1,297 @@
+"""Depth composite of "Karaköy at night" (Tolga Ahmetler, Unsplash): one photo restyled by
+three effects, each driven continuously by a depth map from Depth Anything V2.
+
+Usage: python composite.py [kinds] [--focus F] [--out DIR] [--layers]
+  kinds    comma list from SIZES (default: phone,macbook,lg)
+  --focus  disparity of the focal plane, 0 = far, 1 = near (default: FOCUS)
+  --out    output folder (default: out)
+  --layers also write each pass and the depth and weight maps, for the breakdown
+
+Every effect reads t, the distance from the focal plane in disparity, so nothing is cut
+into bands. As t grows:
+  - the photo softens (blur radius) and gains film grain (amount), then fades out;
+  - ASCII glyphs fade in, growing in size and density, with bloom;
+  - a halftone pixel matrix takes over, its cells growing; each square's side tracks
+    brightness, so cells shrink to nothing instead of switching off.
+Glyph and cell sizes change on nested grids: a coarse cell replaces the finer cells
+inside it with a probability that grows with t, so sizes mix instead of switching. Colour runs from the source hue at the far end through
+a palette up close. Depth edges, such as the sign against the wall, get a faint rim.
+Everything below 4/255 is set to 0 for OLED screens.
+"""
+import argparse, json, os
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy.ndimage import gaussian_filter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PHOTO = os.path.join(HERE, "src", "w9-full.jpg")
+DEPTH = os.path.join(HERE, "depth", "w9-depth.png")
+FONT = "/System/Library/Fonts/Menlo.ttc"
+FOCUS = 0.12  # the far end of the alley, where the scooter is
+SPREAD = 0.5  # disparity in front of the focal plane at which the matrix has fully taken over
+SPREAD_BACK = 1.2  # the same, behind it
+# name: (width, height, crop centre as a fraction of the photo, spread, black point)
+# The phone's tall crop leaves out the near walls, so a smaller spread brings the effects
+# in sooner. The black point maps everything at or below it to 0 and rescales the rest.
+SIZES = {
+    "phone": (1080, 2400, (0.55, 0.5), 0.38, 0),
+    "phone-dark": (1080, 2400, (0.55, 0.5), 0.38, 14),
+    "macbook": (3456, 2234, (0.5, 0.5), SPREAD, 0),
+    "lg": (2560, 1440, (0.5, 0.5), SPREAD, 0),
+    "square": (1080, 1080, (0.55, 0.56), SPREAD, 0),
+}
+# far (D = 0) to near (D = 1); the far end blends with the source colour instead
+PALETTE = np.array([
+    [255, 160, 80], [245, 90, 120], [180, 80, 230], [100, 100, 255],
+    [50, 160, 240], [40, 210, 200], [90, 230, 150], [170, 240, 120],
+], np.float32) / 255
+RAMP = " .,:;-=+*x#%@"
+
+
+def smooth(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def crop_box(sw, sh, w, h, centre):
+    """The largest box of the output's aspect ratio inside the photo, around centre."""
+    ar = w / h
+    cw, ch = (sh * ar, sh) if sw / sh > ar else (sw, sw / ar)
+    x0 = min(max(0, centre[0] * sw - cw / 2), sw - cw)
+    y0 = min(max(0, centre[1] * sh - ch / 2), sh - ch)
+    return (x0, y0, x0 + cw, y0 + ch)
+
+
+def load_depth(path, photo_size, box, w, h):
+    """Disparity for the crop at output size, as 0 (far) to 1 (near) over the whole photo."""
+    dm = Image.open(path)
+    d = np.asarray(dm, np.float32) / 65535
+    lo, hi = np.percentile(d, [1, 99.5])
+    sx, sy = dm.width / photo_size[0], dm.height / photo_size[1]
+    db = tuple(v * s for v, s in zip(box, (sx, sy, sx, sy)))
+    out = Image.fromarray(d).resize((w, h), Image.BICUBIC, box=db)
+    return np.clip((np.asarray(out, np.float32) - lo) / (hi - lo), 0, 1)
+
+
+def lum_of(a):
+    l = 0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2]
+    return np.maximum(l, 0.35 * a[..., 0])  # neon red still reads as light
+
+
+def palette(D):
+    pos = np.clip(D, 0, 1) * (len(PALETTE) - 1)
+    i0 = np.floor(pos).astype(int).clip(0, len(PALETTE) - 2)
+    f = (pos - i0)[..., None]
+    return PALETTE[i0] * (1 - f) + PALETTE[i0 + 1] * f
+
+
+def hue_of(a):
+    return a / (a.max(-1, keepdims=True) + 1e-4)
+
+
+def cells_of(arr, cw, ch):
+    """Box-average a float (h, w, c) array over a grid of cw x ch cells from the top left."""
+    h, w = arr.shape[:2]
+    cols, rows = -(-w // cw), -(-h // ch)
+    arr = np.pad(arr, ((0, rows * ch - h), (0, cols * cw - w), (0, 0)), mode="edge")
+    out = [np.asarray(Image.fromarray(np.ascontiguousarray(arr[..., i])).resize((cols, rows), Image.BOX), np.float32)
+           for i in range(arr.shape[2])]
+    return np.stack(out, -1)
+
+
+def expand(cells, cw, ch, h, w):
+    """Repeat each cell's value over its cw x ch pixels, cropped to h x w."""
+    return np.repeat(np.repeat(cells, ch, 0), cw, 1)[:h, :w]
+
+
+def nested_levels(p, cw, ch, n, seed):
+    """Pick a grid level per pixel for nested grids whose cells are (cw, ch) * 2**k.
+
+    p is the wanted level, 0 to n - 1, per pixel. A level-k cell replaces the four finer
+    cells inside it with probability p - (k - 1), drawn once per cell, so cell size grows
+    with p by changing the mix of sizes, never by overlapping two grids.
+    """
+    h, w = p.shape
+    rng = np.random.default_rng(seed)
+    level = np.zeros((h, w), np.int8)
+    for k in range(1, n):
+        kw, kh = cw * 2**k, ch * 2**k
+        pc = cells_of(p[..., None], kw, kh)[..., 0]
+        use = (pc - (k - 1)) > rng.random(pc.shape)
+        level[expand(use, kw, kh, h, w)] = k
+    return level
+
+
+def variable_blur(base, sig, u):
+    """Per-pixel Gaussian blur: interpolate a stack of blurs in log radius."""
+    levels = np.array([0, 1, 2, 4, 8, 16, 32], np.float32) * u
+    stack = [np.asarray(base, np.float32) / 255]
+    for s in levels[1:]:
+        stack.append(np.asarray(base.filter(ImageFilter.GaussianBlur(float(s))), np.float32) / 255)
+    pos = np.interp(sig, levels, np.arange(len(levels)))
+    i0 = np.floor(pos).astype(int).clip(0, len(levels) - 2)
+    f = (pos - i0)[..., None]
+    out = np.zeros_like(stack[0])
+    for i in range(len(levels) - 1):
+        m = (i0 == i)[..., None]
+        out += np.where(m, stack[i] * (1 - f) + stack[i + 1] * f, 0)
+    return out
+
+
+def glyph_masks(fs, cw, ch):
+    font = ImageFont.truetype(FONT, int(round(fs)))
+    _, top, _, bot = font.getbbox("M")
+    masks = []
+    for c in RAMP:
+        g = Image.new("L", (cw, ch), 0)
+        x = (cw - font.getlength("M")) / 2
+        ImageDraw.Draw(g).text((x, (ch - (bot - top)) / 2 - top), c, font=font, fill=255)
+        masks.append(np.asarray(g, np.float32) / 255)
+    return np.stack(masks)
+
+
+def ascii_layer(L, hue, t, wa, u, w, h):
+    """ASCII glyphs on nested grids: glyphs get bigger and denser as t grows."""
+    fs0 = 11 * u
+    cw0, ch0 = int(round(fs0 * 0.62)), int(round(fs0 * 1.25))
+    level = nested_levels(smooth(t, 0.25, 0.75), cw0, ch0, 2, seed=3)
+    out = np.zeros((h, w, 3), np.float32)
+    for k in range(2):
+        cw, ch = cw0 * 2**k, ch0 * 2**k
+        masks = glyph_masks(fs0 * 2**k, cw, ch)
+        cells = cells_of(np.dstack([L, hue, wa, t]), cw, ch)
+        Lc, huec, wc, tc = cells[..., 0], cells[..., 1:4], cells[..., 4], cells[..., 5]
+        rows, cols = Lc.shape
+        idx = np.clip((Lc * (len(RAMP) - 1)).round().astype(int), 0, len(RAMP) - 1)
+        alpha = masks[idx].transpose(0, 2, 1, 3).reshape(rows * ch, cols * cw)[:h, :w]
+        # density: cells need more light to show where t is small, so the ASCII thins out
+        # toward the focal plane instead of stopping at a line
+        thresh = 0.38 - 0.18 * smooth(tc, 0.15, 0.7)
+        show = smooth(Lc, thresh * 0.5, thresh) * wc
+        col = expand(huec * (70 + 185 * Lc[..., None]) * show[..., None], cw, ch, h, w)
+        out += np.where((level == k)[..., None], alpha[..., None] * col, 0)
+    grid = np.zeros((h, w), np.float32)
+    grid[::ch0 * 6, :] = 1
+    grid[:, ::cw0 * 6] = 1
+    return out, grid * wa
+
+
+def matrix_layer(L, hue, t, wm, u, w, h):
+    """Halftone squares on nested grids, side ~ sqrt(brightness), cells growing with t."""
+    c0 = max(3, int(round(5 * u)))
+    level = nested_levels(2 * smooth(t, 0.45, 1.0), c0, c0, 3, seed=5)
+    Ln = np.clip((L - 0.03) / 0.4, 0, 1)  # the near field is dark, so lift it a little
+    out = np.zeros((h, w, 3), np.float32)
+    for k in range(3):
+        c = c0 * 2**k
+        mc = cells_of(np.dstack([Ln, hue, wm]), c, c)
+        Lm, huem, wc = mc[..., 0], mc[..., 1:4], mc[..., 4]
+        Lm = Lm * smooth(Lm, 0.1, 0.3)  # very dark cells shrink away rather than leave specks
+        side = (c - 1.5) * np.sqrt(Lm * wc)  # the layer weight shrinks squares, never cuts them
+        rows, cols = Lm.shape
+        yy, xx = np.mgrid[0:c, 0:c].astype(np.float32) - (c - 1) / 2
+        rr = np.tile(np.maximum(np.abs(yy), np.abs(xx)), (rows, cols))[:h, :w]
+        sq = np.clip(expand(side[..., None], c, c, h, w)[..., 0] / 2 - rr + 0.5, 0, 1)
+        col = sq[..., None] * expand(huem * (40 + 175 * Lm[..., None]), c, c, h, w)
+        out += np.where((level == k)[..., None], col, 0)
+    return out
+
+
+def depth_edges(D, u):
+    """Soft rim where depth jumps: gradient magnitude of a slightly blurred depth map."""
+    Db = gaussian_filter(D, 1.5 * u)
+    gy, gx = np.gradient(Db)
+    g = np.hypot(gx, gy) * u  # per phone-scale pixel, so every size gets the same rim
+    return smooth(g, 0.004, 0.02)
+
+
+def render(src, kind, focus=FOCUS, layers=False):
+    w, h, centre, spread, black = SIZES[kind]
+    sw, sh = src.size
+    box = crop_box(sw, sh, w, h, centre)
+    base = src.resize((w, h), Image.LANCZOS, box=box)
+    a = np.asarray(base, np.float32) / 255
+    u = min(w, h) / 1080  # 1 at phone and post size
+    D = load_depth(DEPTH, src.size, box, w, h)
+    # most walls sit within 0.4 of the far end, so t reaches 1 well before the nearest pixel
+    # behind the focal plane counts for less, so the sky only softens at the default focus
+    t = np.clip(np.where(D >= focus, (D - focus) / spread, (focus - D) / SPREAD_BACK), 0, 1)
+
+    # colour: source hue far away, the palette up close
+    L = lum_of(a)
+    k = smooth(D, 0.04, 0.32)[..., None]
+    hue = hue_of(a) * (1 - k) + palette(D) * k
+
+    # layer weights, broad overlapping curves on t
+    w_photo = 1 - smooth(t, 0.08, 0.5)
+    w_ascii = smooth(t, 0.05, 0.3) * (1 - smooth(t, 0.55, 0.92))
+    w_matrix = smooth(t, 0.42, 0.85)
+
+    # photo: blur radius and grain amount grow with t
+    sig = 14 * u * smooth(t, 0.0, 0.7) ** 1.3
+    blur = variable_blur(base, sig, u)
+    Vb = np.clip((lum_of(blur) - 0.035) / 0.6, 0, 1) ** 1.25
+    hb = hue_of(blur) * (1 - k) + palette(D) * k
+    rng = np.random.default_rng(7)
+    grain = gaussian_filter(rng.normal(0, 1, (h, w)).astype(np.float32), 0.45 * u) * 1.6
+    gamt = (3 + 26 * smooth(t, 0.0, 0.5))[..., None]
+    photo = hb * (Vb * 245)[..., None] + grain[..., None] * gamt * (0.02 + Vb[..., None])
+    photo *= w_photo[..., None]
+
+    La = np.clip((L - 0.03) / 0.42, 0, 1) ** 0.9  # walls are dark, so lift them for the glyphs
+    asc, grid = ascii_layer(La, hue, t, w_ascii, u, w, h)
+    mat = matrix_layer(L, hue, t, w_matrix, u, w, h)
+    edge = depth_edges(D, u)[..., None] * palette(np.clip(D + 0.15, 0, 1)) * 90 * smooth(t, 0.1, 0.5)[..., None]
+    edge = np.asarray(Image.fromarray(np.clip(edge, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2 * u)), np.float32)
+
+    img = photo + asc + mat + edge + (grid * 12)[..., None] * hue
+    glow = Image.fromarray(np.clip(asc, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(20 * u))
+    img = img + 0.45 * np.asarray(glow, np.float32)
+    vy, vx = np.mgrid[0:h, 0:w].astype(np.float32)
+    edge_dist = np.minimum.reduce([vx, w - 1 - vx, vy, h - 1 - vy]) / (0.06 * min(w, h))
+    img *= smooth(edge_dist, 0, 1)[..., None]
+    if black:
+        img = np.clip(img - black, 0, None) * 255 / (255 - black)
+    img[img.max(-1) < 4] = 0  # pure black for OLED
+    out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
+    passes = None
+    if layers:
+        g8 = lambda x: Image.fromarray(np.clip(x, 0, 255).astype(np.uint8))
+        passes = {
+            "photo": base,
+            "depth": g8(D * 255),
+            "weights": g8(np.dstack([w_photo, w_ascii, w_matrix]) * 255),
+            "soft-grain": g8(photo),
+            "ascii": g8(asc + 0.45 * np.asarray(glow, np.float32)),
+            "matrix": g8(mat),
+            "edges": g8(edge * 2.5),
+        }
+    return out, passes
+
+
+def black_share(im):
+    return float((np.asarray(im).max(2) == 0).mean())
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("kinds", nargs="?", default="phone,macbook,lg")
+    ap.add_argument("--focus", type=float, default=FOCUS)
+    ap.add_argument("--out", default=os.path.join(HERE, "out"))
+    ap.add_argument("--layers", action="store_true")
+    opts = ap.parse_args()
+    focus, out, kinds = opts.focus, opts.out, opts.kinds.split(",")
+    src = Image.open(PHOTO).convert("RGB")
+    os.makedirs(out, exist_ok=True)
+    report_path = os.path.join(out, "black.json")
+    report = json.load(open(report_path)) if os.path.exists(report_path) else {}
+    for kind in kinds:
+        w, h = SIZES[kind][:2]
+        im, passes = render(src, kind, focus, opts.layers)
+        p = os.path.join(out, f"depth-composite_{kind}_{w}x{h}.png")
+        im.save(p, optimize=True)
+        report[kind] = round(black_share(im) * 100, 1)
+        print(f"{os.path.basename(p)}: pure black {report[kind]}%, {os.path.getsize(p) / 1e6:.1f} MB")
+        for name, layer in (passes or {}).items():
+            layer.save(os.path.join(out, f"layer_{kind}_{name}.png"))
+    json.dump(report, open(report_path, "w"), indent=1)

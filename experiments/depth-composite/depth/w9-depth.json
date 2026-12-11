@@ -1,0 +1,23 @@
+{
+  "model": "depth-anything/Depth-Anything-V2-Large-hf",
+  "photo": "src/w9-full.jpg",
+  "size": [
+    4821,
+    7231
+  ],
+  "global_input": [
+    518,
+    770
+  ],
+  "detail_input": [
+    1932,
+    2898
+  ],
+  "fit_scale": 0.8659960627555847,
+  "fit_shift": 3.7484827041625977,
+  "raw_range": [
+    -4.068265438079834,
+    578.9434204101562
+  ],
+  "encoding": "uint16 disparity, 65535 = nearest, clipped to the 0.1-99.9 percentile of the global pass"
+}

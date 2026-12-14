@@ -1,7 +1,7 @@
 # Depth composite
 
 - **Track**: texture and shader
-- **Style**: a night alley restyled by distance, from sharp photo to film grain to bloomed ASCII to a halftone pixel matrix, dark and tuned for true black
+- **Style**: a night alley restyled by distance, from sharp photo to film grain to faint bloomed kanji to a halftone pixel matrix, dark and tuned for true black
 - **Technique**: a depth map from Depth Anything V2 drives every effect continuously (blur radius, grain amount, glyph size and density, matrix cell size, colour and the mix between layers) from each pixel's distance to a focal plane, with no fixed bands
 - **Learned from**: [@kail_designs](https://x.com/kail_designs/status/2130915619797389761) (ASCII, bloom and grids), [@unseenai](https://x.com/unseenai/status/2130779827762327628) (grainy soft focus), [@macbethAI](https://x.com/macbethAI/status/2130829271988105398) (spectral pixel matrix)
 - **Status**: kit ready
@@ -9,14 +9,15 @@
 - **Credits**:
   - Photo: "Karaköy at night" by Tolga Ahmetler, [Unsplash](https://unsplash.com/photos/0ad86b14290f), under the [Unsplash License](https://unsplash.com/license). Kept out of git; `fetch.sh` downloads it.
   - Depth: [Depth Anything V2 Large](https://huggingface.co/depth-anything/Depth-Anything-V2-Large-hf) by Lihe Yang et al., under CC BY-NC 4.0, so the depth map and everything made from it is for non-commercial use.
-  - Font: Menlo, which ships with macOS, rendered into the image.
+  - Fonts: Hiragino Sans W3 for the kanji, and for katakana, Apple SD Gothic Neo, Apple Braille, Kohinoor Devanagari, Noto Sans Tifinagh and Menlo for the other `--script` options, all shipped with macOS and rendered into the image.
 
 ## How it works
 
 1. `depth/estimate.py` runs Depth Anything V2 Large twice on a CUDA machine: at 518 px on the short side, the model's training size, for the scene's layout, and at 1932 px for edges and wires. It keeps the low frequencies of the first pass and the high frequencies of the second, and writes 16-bit disparity to `depth/w9-depth.png`, with its inputs and fit in `depth/w9-depth.json`. It ran on the personal laptop's RTX 4060 in a few seconds, from an ephemeral `uv run --with torch --with transformers --with pillow --with numpy` environment; this Mac can't download the model. The map is committed, so rendering needs no GPU.
 2. `composite.py` crops the photo and the depth map for each screen and computes `t`, each pixel's distance from the focal plane in disparity, counted at a third the rate behind it. `t` comes from a softened copy of the depth map, so even a depth jump, such as a wall's edge, changes the effects over a few cells. Every effect is a smooth function of `t`:
    - photo: Gaussian blur radius from 0 to 14 px, interpolated across a stack of blurs, and grain amount, both growing with `t`; its weight fades out from `t` 0.05 to 0.6;
-   - ASCII: fades in from 0.03, out by 0.98; glyphs need less light to show as `t` grows, so density grows; glyph size doubles, from 7.5 px at phone scale, on a nested grid whose coarse cells sit exactly over four fine ones and blend in over them as `t` rises;
+   - glyphs: fade in from 0.03, out by 0.98, over a dim copy of the soft photo so they sit on the scene; glyphs need less light to show as `t` grows, so density grows; glyph size doubles, from 6 px at phone scale, on a nested grid whose coarse cells sit exactly over four fine ones and blend in over them late, from `t` 0.35, as the glyphs give way to the matrix. They're drawn dim, with a light bloom, so they read as texture first. The layer is still called `ascii` in the code and its options;
+   - script: `--script` picks the writing system from `SCRIPTS`: `kanji` (the default), `katakana`, `hangul`, `braille`, `devanagari`, `tifinagh` or `latin`, the original ASCII. Each script's ramp is 12 glyphs chosen from its candidates by ink coverage, evenly spaced from lightest to heaviest, so a cell's brightness picks a glyph the same way in every script; the brightest cells stop at 80% of the ramp, short of the heaviest glyphs, which read as blobs;
    - pixel matrix: fades in from 0.35; square side tracks the square root of brightness, so cells shrink to nothing instead of switching off; cell size grows from 3 px at phone scale over three nested grid levels, the fine squares shrinking as the coarse square over them grows;
    - colour: the source hue at the far end, then a palette from amber through rose, violet, blue and teal to green up close;
    - depth edges: a faint rim where depth jumps, such as the sign against the wall.
@@ -28,10 +29,10 @@
 
 | Screen | Kind | Size | Pure black |
 | --- | --- | --- | --- |
-| Nothing Phone (1), AMOLED | `phone` | 1080×2400 | 51.2% |
-| The same, darker (black point at 14/255) | `phone-dark` | 1080×2400 | 71.8% |
-| MacBook Pro 16" built-in screen | `macbook` | 3456×2234 | 37.1% |
-| LG UltraGear | `lg` | 2560×1440 | 34.5% |
+| Nothing Phone (1), AMOLED | `phone` | 1080×2400 | 49.9% |
+| The same, darker (black point at 14/255) | `phone-dark` | 1080×2400 | 71.1% |
+| MacBook Pro 16" built-in screen | `macbook` | 3456×2234 | 33.0% |
+| LG UltraGear | `lg` | 2560×1440 | 31.4% |
 
 ## Post kit
 
@@ -39,10 +40,10 @@
 
 - Still and breakdown: `composite.py square --layers` for the still, then `composite.py square --solo photo`, `--solo ascii` and `--solo matrix` for each layer at full strength across the frame. `01-photo-and-depth.png` puts the photo crop and its depth map side by side.
 - Clip frames: `composite.py square --clip` writes 360 PNGs to `out/clip/` in about 30 s.
-- Encode: this Mac has no ffmpeg, so the frames were encoded on the personal laptop with the ffmpeg bundled in `imageio-ffmpeg`, from an ephemeral `uv run --with imageio-ffmpeg`:
+- Encode, with Homebrew's ffmpeg:
 
   ```sh
-  ffmpeg -framerate 30 -i clip/frame_%04d.png -c:v libx264 -profile:v high -preset slow -crf 16 -pix_fmt yuv420p -movflags +faststart -an depth-composite.mp4
+  ffmpeg -framerate 30 -i out/clip/frame_%04d.png -c:v libx264 -profile:v high -preset slow -crf 16 -pix_fmt yuv420p -movflags +faststart -an post/depth-composite.mp4
   ```
 
-The square crop scales glyphs and matrix cells by 1.8, set in `SIZES`. At the wallpapers' scale, X's 720p re-encode turned the glyphs into horizontal lines; at 1.8 they still read as characters.
+The square crop scales glyphs and matrix cells by 1.8, set in `SIZES`. At the wallpapers' scale, X's 720p re-encode turned the glyphs into horizontal lines; at 1.8 the kanji still read as characters in the X check.

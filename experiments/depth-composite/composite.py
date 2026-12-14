@@ -1,16 +1,18 @@
 """Depth composite of "Karaköy at night" (Tolga Ahmetler, Unsplash): one photo restyled by
 three effects, each driven continuously by a depth map from Depth Anything V2.
 
-Usage: python composite.py [kinds] [--focus F] [--out DIR] [--layers]
+Usage: python composite.py [kinds] [--focus F] [--out DIR] [--layers] [--script S]
   kinds    comma list from SIZES (default: phone,macbook,lg)
   --focus  disparity of the focal plane, 0 = far, 1 = near (default: FOCUS)
   --out    output folder (default: out)
   --layers also write each pass and the depth and weight maps, for the breakdown
+  --script the glyphs' writing system, from SCRIPTS (default: SCRIPT)
 
 Every effect reads t, the distance from the focal plane in disparity, so nothing is cut
 into bands. As t grows:
   - the photo softens (blur radius) and gains film grain (amount), then fades out;
-  - ASCII glyphs fade in, growing in size and density, with bloom;
+  - glyphs fade in, growing in size and density, with bloom. They are kanji by default,
+    the "ascii" layer keeping its name from the Latin ramp it started with;
   - a halftone pixel matrix takes over, its cells growing; each square's side tracks
     brightness, so cells shrink to nothing instead of switching off.
 Glyph and cell sizes change on nested grids that share an origin: a coarse cell blends
@@ -48,7 +50,26 @@ PALETTE = np.array([
     [255, 160, 80], [245, 90, 120], [180, 80, 230], [100, 100, 255],
     [50, 160, 240], [40, 210, 200], [90, 230, 150], [170, 240, 120],
 ], np.float32) / 255
-RAMP = " .,:;-=+*x#%@"
+
+F = "/System/Library/Fonts/"
+# name: (font file, face index, candidate glyphs, cell width and height per font size).
+# Each script's ramp is RAMP_LEN glyphs picked from its candidates by ink coverage, so a
+# cell's brightness picks a glyph by how much ink it puts down, whatever the script.
+SCRIPTS = {
+    "latin": (FONT, 0, ".,:;-=+*x#%@", (0.62, 1.25)),
+    "katakana": (F + "ヒラギノ角ゴシック W3.ttc", 0, "".join(map(chr, range(0xFF66, 0xFF9E))), (0.62, 1.25)),
+    "kanji": (F + "ヒラギノ角ゴシック W3.ttc", 0,
+              "一二三十口人入八川工土上下山大小中日月木水火田目石百年色車金雨電語働曜議驚鬱", (1.0, 1.1)),
+    "hangul": (F + "AppleSDGothicNeo.ttc", 0,
+               "".join(chr(c) for c in np.random.default_rng(3).choice(np.arange(0xAC00, 0xD7A4), 300, False)), (1.0, 1.1)),
+    "braille": (F + "Apple Braille.ttf", 0, "".join(map(chr, range(0x2801, 0x2900))), (0.7, 1.25)),
+    "devanagari": (F + "Kohinoor.ttc", 4, "कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह", (0.8, 1.3)),
+    "tifinagh": (F + "Supplemental/NotoSansTifinagh-Regular.otf", 0, "".join(map(chr, range(0x2D30, 0x2D68))), (0.8, 1.25)),
+}
+SCRIPT = "kanji"
+RAMP_LEN = 12
+GLOW = 0.2
+DENSITY = 0.8  # the brightest cells stop short of the heaviest glyphs, which read as blobs
 
 
 def smooth(x, a, b):
@@ -148,39 +169,71 @@ def variable_blur(stack, sig, u):
     return out
 
 
-def glyph_masks(fs, cw, ch):
-    font = ImageFont.truetype(FONT, int(round(fs)))
-    _, top, _, bot = font.getbbox("M")
+def draw_glyphs(script, chars, fs, cw, ch):
+    """Each glyph in its own cw x ch cell, centred on its advance, on a shared baseline."""
+    path, index = SCRIPTS[script][:2]
+    font = ImageFont.truetype(path, int(round(fs)), index=index)
+    boxes = [font.getbbox(c) for c in chars]
+    top, bot = min(b[1] for b in boxes), max(b[3] for b in boxes)
     masks = []
-    for c in RAMP:
+    for c in chars:
         g = Image.new("L", (cw, ch), 0)
-        x = (cw - font.getlength("M")) / 2
-        ImageDraw.Draw(g).text((x, (ch - (bot - top)) / 2 - top), c, font=font, fill=255)
+        ImageDraw.Draw(g).text(((cw - font.getlength(c)) / 2, (ch - (bot - top)) / 2 - top), c, font=font, fill=255)
         masks.append(np.asarray(g, np.float32) / 255)
     return np.stack(masks)
 
 
-def ascii_layer(L, hue, t, wa, u, w, h):
-    """ASCII glyphs on two nested grids: glyphs get bigger and denser as t grows."""
-    fs0 = 7.5 * u
-    cw0, ch0 = int(round(fs0 * 0.62)), int(round(fs0 * 1.25))
-    lw = level_weights(smooth(t, 0.2, 0.85), cw0, ch0, 2)
+_ramps = {}
+
+
+def ramp(script):
+    """RAMP_LEN glyphs from the script's candidates, spaced evenly in ink coverage."""
+    if script not in _ramps:
+        path, index, chars, (fw, fh) = SCRIPTS[script]
+        fs = 48
+        cover = draw_glyphs(script, chars, fs, int(fs * fw), int(fs * fh)).mean((1, 2))
+        # a candidate the font lacks draws as its missing-glyph box; drop those
+        tofu = draw_glyphs(script, "͸", fs, int(fs * fw), int(fs * fh)).mean()
+        keep = [i for i in range(len(chars)) if cover[i] > 0 and abs(cover[i] - tofu) > 1e-6]
+        keep.sort(key=lambda i: cover[i])
+        picks, pool = [], list(keep)
+        for target in np.linspace(cover[keep[0]], cover[keep[-1]], RAMP_LEN):
+            best = min(pool, key=lambda i: abs(cover[i] - target))
+            picks.append(best)
+            pool.remove(best)
+        _ramps[script] = "".join(chars[i] for i in sorted(picks, key=lambda i: cover[i]))
+    return _ramps[script]
+
+
+def glyph_masks(script, fs, cw, ch):
+    """A blank cell, then the script's ramp, light to heavy."""
+    m = draw_glyphs(script, ramp(script), fs, cw, ch)
+    return np.concatenate([np.zeros_like(m[:1]), m])
+
+
+def ascii_layer(L, hue, t, wa, u, w, h, script=SCRIPT):
+    """Glyphs on two nested grids: glyphs get bigger and denser as t grows."""
+    fs0 = 6 * u
+    fw, fh = SCRIPTS[script][3]
+    cw0, ch0 = int(round(fs0 * fw)), int(round(fs0 * fh))
+    # the bigger glyphs come in late, where the glyphs are already fading to the matrix
+    lw = level_weights(smooth(t, 0.35, 0.95), cw0, ch0, 2)
     # two overlapping glyphs read as a smudge, so keep the band where both show narrow
     lw = [smooth(x, 0.25, 0.75) for x in lw]
     out = np.zeros((h, w, 3), np.float32)
     for k in range(2):
         cw, ch = cw0 * 2**k, ch0 * 2**k
-        masks = glyph_masks(fs0 * 2**k, cw, ch)
+        masks = glyph_masks(script, fs0 * 2**k, cw, ch)
         cells = cells_of(np.dstack([L, hue, wa, t]), cw, ch)
         Lc, huec, wc, tc = cells[..., 0], cells[..., 1:4], cells[..., 4], cells[..., 5]
         rows, cols = Lc.shape
-        idx = np.clip((Lc * (len(RAMP) - 1)).round().astype(int), 0, len(RAMP) - 1)
+        idx = np.clip((Lc * DENSITY * RAMP_LEN).round().astype(int), 0, RAMP_LEN)
         alpha = masks[idx].transpose(0, 2, 1, 3).reshape(rows * ch, cols * cw)[:h, :w]
         # density: cells need more light to show where t is small, so the ASCII thins out
         # toward the focal plane instead of stopping at a line
         thresh = 0.38 - 0.18 * smooth(tc, 0.15, 0.7)
         show = smooth(Lc, thresh * 0.4, thresh) * wc
-        col = expand(huec * (70 + 185 * Lc[..., None]) * show[..., None], cw, ch, h, w)
+        col = expand(huec * (45 + 130 * Lc[..., None]) * show[..., None], cw, ch, h, w)
         out += alpha[..., None] * col * lw[k][..., None]
     grid = np.zeros((h, w), np.float32)
     grid[::ch0 * 8, :] = 1
@@ -221,7 +274,7 @@ def depth_edges(D, u):
     return smooth(g, 0.004, 0.02)
 
 
-def prepare(src, kind):
+def prepare(src, kind, script=SCRIPT):
     """Everything about a crop that doesn't depend on the focal plane, computed once."""
     w, h, centre, spread, black, marks = SIZES[kind]
     sw, sh = src.size
@@ -237,15 +290,15 @@ def prepare(src, kind):
     k = smooth(Ds, 0.04, 0.32)[..., None]
     rng = np.random.default_rng(7)
     return dict(
-        w=w, h=h, u=u, marks=marks, spread=spread, black=black, base=base, D=D, Ds=Ds, k=k,
+        w=w, h=h, u=u, marks=marks, script=script, spread=spread, black=black, base=base, D=D, Ds=Ds, k=k,
         L=lum_of(a), hue=hue_of(a) * (1 - k) + palette(Ds) * k, blurs=blur_stack(base, u),
         grain=gaussian_filter(rng.normal(0, 1, (h, w)).astype(np.float32), 0.45 * u) * 1.6,
         edges=depth_edges(D, u),
     )
 
 
-def render(src, kind, focus=FOCUS, layers=False, solo=None):
-    return compose(prepare(src, kind), focus, layers, solo)
+def render(src, kind, focus=FOCUS, layers=False, solo=None, script=SCRIPT):
+    return compose(prepare(src, kind, script), focus, layers, solo)
 
 
 def compose(sc, focus=FOCUS, layers=False, solo=None):
@@ -257,8 +310,9 @@ def compose(sc, focus=FOCUS, layers=False, solo=None):
     t = np.clip(np.where(Ds >= focus, (Ds - focus) / sc["spread"], (focus - Ds) / SPREAD_BACK), 0, 1)
 
     # layer weights, broad overlapping curves on t
-    w_photo = 1 - smooth(t, 0.05, 0.6)
+    # a little of the soft photo stays under the glyphs, so they sit on the scene
     w_ascii = smooth(t, 0.03, 0.4) * (1 - smooth(t, 0.5, 0.98))
+    w_photo = np.maximum(1 - smooth(t, 0.05, 0.6), 0.3 * w_ascii)
     w_matrix = smooth(t, 0.35, 0.9)
     if solo:
         w_photo, w_ascii, w_matrix = (np.full_like(t, float(solo == n)) for n in ("photo", "ascii", "matrix"))
@@ -274,14 +328,14 @@ def compose(sc, focus=FOCUS, layers=False, solo=None):
     photo *= w_photo[..., None]
 
     La = np.clip((L - 0.03) / 0.42, 0, 1) ** 0.9  # walls are dark, so lift them for the glyphs
-    asc, grid = ascii_layer(La, hue, t, w_ascii, u * sc["marks"], w, h)
+    asc, grid = ascii_layer(La, hue, t, w_ascii, u * sc["marks"], w, h, sc["script"])
     mat = matrix_layer(L, hue, t, w_matrix, u * sc["marks"], w, h)
     edge = sc["edges"][..., None] * palette(np.clip(D + 0.15, 0, 1)) * 90 * smooth(t, 0.1, 0.5)[..., None]
     edge = np.asarray(Image.fromarray(np.clip(edge, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2 * u)), np.float32)
 
-    img = photo + asc + mat + edge + (grid * 9)[..., None] * hue
+    img = photo + asc + mat + edge + (grid * 5)[..., None] * hue
     glow = Image.fromarray(np.clip(asc, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(20 * u))
-    img = img + 0.45 * np.asarray(glow, np.float32)
+    img = img + GLOW * np.asarray(glow, np.float32)
     vy, vx = np.mgrid[0:h, 0:w].astype(np.float32)
     edge_dist = np.minimum.reduce([vx, w - 1 - vx, vy, h - 1 - vy]) / (0.06 * min(w, h))
     img *= smooth(edge_dist, 0, 1)[..., None]
@@ -297,7 +351,7 @@ def compose(sc, focus=FOCUS, layers=False, solo=None):
             "depth": g8(D * 255),
             "weights": g8(np.dstack([w_photo, w_ascii, w_matrix]) * 255),
             "soft-grain": g8(photo),
-            "ascii": g8(asc + 0.45 * np.asarray(glow, np.float32)),
+            "ascii": g8(asc + GLOW * np.asarray(glow, np.float32)),
             "matrix": g8(mat),
             "edges": g8(edge * 2.5),
         }
@@ -361,6 +415,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", default=os.path.join(HERE, "out"))
     ap.add_argument("--layers", action="store_true")
     ap.add_argument("--solo", choices=["photo", "ascii", "matrix"], help="one layer at full weight everywhere")
+    ap.add_argument("--script", choices=list(SCRIPTS), default=SCRIPT)
     ap.add_argument("--clip", action="store_true", help="render the focus-pull frames of the first kind to OUT/clip")
     opts = ap.parse_args()
     if opts.clip:
@@ -373,11 +428,13 @@ if __name__ == "__main__":
     report = json.load(open(report_path)) if os.path.exists(report_path) else {}
     for kind in kinds:
         w, h = SIZES[kind][:2]
-        im, passes = render(src, kind, focus, opts.layers, opts.solo)
-        p = os.path.join(out, f"depth-composite_{kind}_{w}x{h}{'_' + opts.solo if opts.solo else ''}.png")
+        im, passes = render(src, kind, focus, opts.layers, opts.solo, opts.script)
+        # a solo layer or another script gets its own file and report entry
+        tag = kind + (f"_{opts.solo}" if opts.solo else "") + (f"_{opts.script}" if opts.script != SCRIPT else "")
+        p = os.path.join(out, f"depth-composite_{kind}_{w}x{h}{tag[len(kind):]}.png")
         im.save(p, optimize=True)
-        report[kind] = round(black_share(im) * 100, 1)
-        print(f"{os.path.basename(p)}: pure black {report[kind]}%, {os.path.getsize(p) / 1e6:.1f} MB")
+        report[tag] = round(black_share(im) * 100, 1)
+        print(f"{os.path.basename(p)}: pure black {report[tag]}%, {os.path.getsize(p) / 1e6:.1f} MB")
         for name, layer in (passes or {}).items():
             layer.save(os.path.join(out, f"layer_{kind}_{name}.png"))
     json.dump(report, open(report_path, "w"), indent=1)

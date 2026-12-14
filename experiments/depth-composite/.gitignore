@@ -15,3 +15,4 @@ playwright-report/
 # The source photo (fetch.sh downloads it) and renders
 src/
 out/
+__pycache__/

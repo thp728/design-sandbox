@@ -18,6 +18,14 @@
       "dependencies": ["lucide-react"],
       "registryDependencies": ["http://localhost:3000/r/split-flap.json"],
       "files": [{ "path": "components/captive-portal.tsx", "type": "registry:component" }]
+    },
+    {
+      "name": "depth-composite",
+      "type": "registry:component",
+      "title": "Depth composite",
+      "description": "A photo restyled by its depth map in a WebGL shader: blur and grain, then glyphs and a halftone pixel matrix, by distance from a focal plane that follows the pointer. Without a depth map, Depth Anything V2 Small estimates one in the browser.",
+      "dependencies": ["@huggingface/transformers"],
+      "files": [{ "path": "components/depth-composite.tsx", "type": "registry:component" }]
     }
   ]
 }

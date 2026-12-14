@@ -47,3 +47,7 @@
   ```
 
 The square crop scales glyphs and matrix cells by 1.8, set in `SIZES`. At the wallpapers' scale, X's 720p re-encode turned the glyphs into horizontal lines; at 1.8 the kanji still read as characters in the X check.
+
+## Studio component
+
+`studio/components/depth-composite.tsx` rebuilds the composite as a WebGL2 shader, installable from the studio's registry. It's a separate port, so changing one doesn't change the other. Pointing at the image moves the focal plane to the depth under the pointer. Without a depth map, it estimates depth in the browser with Depth Anything V2 Small, which is Apache-2.0, unlike the Large model used here. The studio's demo uses this experiment's depth map, scaled to 683×1024 in `studio/public/demo/karakoy-depth.png`.

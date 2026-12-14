@@ -10,6 +10,13 @@ export type Entry = {
 
 export const catalog: Entry[] = [
   {
+    slug: "depth-composite",
+    title: "Depth composite",
+    summary:
+      "A photo restyled by its depth: sharp at the focal plane, then grain, kanji and a halftone pixel matrix with distance. Point at it to refocus. Depth is estimated in the browser.",
+    experiment: "experiments/depth-composite",
+  },
+  {
     slug: "captive-portal",
     title: "Captive portal",
     summary:

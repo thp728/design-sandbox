@@ -36,10 +36,10 @@
 
 ## Post kit
 
-`post/` holds the X post: the still (`depth-composite.png`), a 12 s looping clip of the focus pulling from the end of the alley to the street and back (`depth-composite.mp4`), a four-image `breakdown/`, and `notes.md`, with the point, alt text and credits.
+`post/` holds the X post: the still (`depth-composite.png`), a 15 s looping clip of the focus pulling from the end of the alley to the street and back, then a depth wipe to the original photo and back (`depth-composite.mp4`), a four-image `breakdown/`, and `notes.md`, with the point, alt text and credits.
 
 - Still and breakdown: `composite.py square --layers` for the still, then `composite.py square --solo photo`, `--solo ascii` and `--solo matrix` for each layer at full strength across the frame. `01-photo-and-depth.png` puts the photo crop and its depth map side by side.
-- Clip frames: `composite.py square --clip` writes 360 PNGs to `out/clip/` in about 30 s.
+- Clip frames: `composite.py square --clip` writes 450 PNGs to `out/clip/` in about 40 s. Both wipes start at the far end and travel toward the camera, through depth rank rather than raw depth, so the front crosses the frame at an even pace.
 - Encode, with Homebrew's ffmpeg:
 
   ```sh

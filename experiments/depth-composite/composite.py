@@ -358,24 +358,53 @@ def compose(sc, focus=FOCUS, layers=False, solo=None):
     return out, passes
 
 
-# The clip: hold at the far focus, pull to the near one, hold, pull back, hold. The last
-# frame leads straight into the first, so it loops.
+# The clip: hold at the far focus, pull to the near one, hold, pull back, hold. Then the
+# original photo wipes in by depth, holds, and the composite wipes back. Both wipes start
+# at the far end of the alley and travel toward the camera. The last frame leads straight
+# into the first, so it loops.
 FOCUS_NEAR = 0.7
-CLIP = [(1.5, None), (4.0, "in"), (2.0, None), (4.0, "out"), (0.5, None)]  # (seconds, move)
+# (seconds, move): a focus move ("in", "out") or a wipe ("photo", "composite")
+CLIP = [(1.5, None), (4.0, "in"), (2.0, None), (4.0, "out"), (0.5, None),
+        (1.0, "photo"), (1.0, None), (1.0, "composite")]
 FPS = 30
+WIPE_EDGE = 0.18  # share of the depth ranks over which the wipe's front fades, so it has no hard line
 
 
-def clip_focus(i):
-    """Focal plane for frame i, with a smootherstep ease on each move."""
-    tsec, f = i / FPS, FOCUS
+def clip_state(i):
+    """Focal plane and wipe for frame i: (focus, front, photo_after). front runs 0 to 1 as
+    a wipe's front crosses the depth ranks; photo_after says which side it leaves behind,
+    so a frame shows the photo where front has passed if True, the composite if False.
+    Each move eases with smootherstep."""
+    tsec, f, photo = i / FPS, FOCUS, False
     for dur, move in CLIP:
         if tsec < dur:
             x = tsec / dur
             e = x * x * x * (x * (x * 6 - 15) + 10)
-            return FOCUS + (FOCUS_NEAR - FOCUS) * (e if move == "in" else 1 - e) if move else f
+            if move in ("in", "out"):
+                return FOCUS + (FOCUS_NEAR - FOCUS) * (e if move == "in" else 1 - e), 1.0, photo
+            if move:
+                return f, e, move == "photo"
+            return f, 1.0, photo
         tsec -= dur
         f = FOCUS_NEAR if move == "in" else FOCUS if move == "out" else f
-    return f
+        photo = {"photo": True, "composite": False}.get(move, photo)
+    return f, 1.0, photo
+
+
+def wipe(sc, composite, front, photo_after):
+    """Blend the composite and the original photo along a front that sweeps from far to near.
+    The front moves through depth rank rather than depth, so it covers the frame at an even
+    pace even though most of the scene sits in a narrow band of depth."""
+    if "rank" not in sc:
+        Ds = sc["Ds"]
+        r = np.empty(Ds.size, np.float32)
+        r[np.argsort(Ds, axis=None)] = np.linspace(0, 1, Ds.size, dtype=np.float32)
+        sc["rank"] = r.reshape(Ds.shape)
+    pos = -WIPE_EDGE + front * (1 + 2 * WIPE_EDGE)  # just outside the range at each end
+    passed = smooth(pos - sc["rank"], 0, WIPE_EDGE)[..., None]  # 1 where the front has gone by
+    m = passed if photo_after else 1 - passed  # the photo's weight
+    a = np.asarray(composite, np.float32) * (1 - m) + np.asarray(sc["base"], np.float32) * m
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
 _scene = None
@@ -388,7 +417,13 @@ def _clip_init(kind):
 
 def _clip_frame(job):
     i, out = job
-    im, _ = compose(_scene, clip_focus(i))
+    focus, front, photo_after = clip_state(i)
+    if photo_after and front == 1.0:
+        im = _scene["base"]  # the photo on its own, no need to compose
+    else:
+        im, _ = compose(_scene, focus)
+        if front < 1.0:
+            im = wipe(_scene, im, front, photo_after)
     im.save(os.path.join(out, f"frame_{i:04d}.png"))
     return i
 

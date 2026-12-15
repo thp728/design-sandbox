@@ -7,7 +7,7 @@
 ## Files
 
 - `depth-composite.png`: the still, and the clip's first frame.
-- `depth-composite.mp4`: a 12 s loop of the focus pulling from the end of the alley to the street in front and back.
+- `depth-composite.mp4`: a 15 s loop of the focus pulling from the end of the alley to the street in front and back. Then the original photo wipes in by depth, from the far end toward the camera, holds for a second, and the composite wipes back the same way.
 - `breakdown/01-photo-and-depth.png` to `04-pixel-matrix.png`: the source and depth map, then each layer on its own, with the glyphs in `03-glyphs.png`.
 
 The post crop uses glyphs and cells 1.8 times the wallpapers' size, so the kanji still read as characters after X shows the post at 720p.
@@ -15,7 +15,7 @@ The post crop uses glyphs and cells 1.8 times the wallpapers' size, so the kanji
 ## Alt text
 
 - **Still:** A night alley in Istanbul, mostly black. At the far end a neon KEBAB sign and a scooter's headlight are sharp. Nearer, the walls dissolve into faint violet and blue kanji, then into a grid of small glowing squares at the edges of the frame.
-- **Clip:** The same alley as the focus slides from the far end toward the camera and back. As it moves, the near walls sharpen into the photo while the far end blurs into grain, then breaks into kanji and squares. Then it reverses, ending where it began.
+- **Clip:** The same alley as the focus slides from the far end toward the camera and back. As it moves, the near walls sharpen into the photo while the far end blurs into grain, then breaks into kanji and squares. Then it reverses. The original photo, red with neon, then washes in from the far end of the alley toward the camera, holds, and the effect washes back the same way, ending where it began.
 - **01-photo-and-depth:** The original photo of the alley, red with neon, on the left half. On the right half, its depth map: near surfaces white, the sky and the end of the alley black.
 - **02-soft-focus-and-grain:** The photo layer alone over the whole frame. The end of the alley is sharp, and the nearer walls get softer and grainier with distance.
 - **03-glyphs:** The glyph layer alone over the whole frame: the alley drawn in small coloured kanji, sparse near the focus and denser toward the camera, with more complex characters where the scene is brighter, and a soft glow.
